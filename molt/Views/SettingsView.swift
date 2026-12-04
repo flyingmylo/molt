@@ -31,7 +31,7 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.leading, 20)
-                Text("转换结果统一放到这个文件夹（默认是访达「音乐」下的 molt）。添加文件夹时保留子目录结构（如 歌手/专辑/x.flac），单个添加的文件直接放在文件夹下；原 .ncm 不动。")
+                Text("转换结果统一放到这个文件夹（默认是访达「音乐」下的 molt）。添加文件夹时，结果放到与该文件夹同名的子文件夹并保留内部目录结构（如 文件夹名/歌手/专辑/x.flac）；单个添加的文件直接放在文件夹下；原 .ncm 不动。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 20)

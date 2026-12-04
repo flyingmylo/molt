@@ -191,16 +191,30 @@ enum Converter {
 
     /// 输出位置：`<输出文件夹>/<源文件相对 root 的子路径>/<文件名>`。
     /// 输出文件夹默认是 `~/Music/molt`；通过文件夹添加的文件保留子目录结构（歌手/专辑/…），单个添加的文件直接放在文件夹下。
+    /// 以文件夹为单位添加时，结果放到以该文件夹命名的子文件夹下（如 选择「梁博」→ molt/梁博/…）；
+    /// 单个添加的文件（root == nil）直接放在输出文件夹下。卷根目录没有可用的名字，不分组。
+    static func groupFolderName(for root: URL?) -> String? {
+        guard let root, root.pathComponents.count > 1 else { return nil }
+        return root.lastPathComponent
+    }
+
     static func outputURL(for source: URL, format: AudioFormat, root: URL? = nil, options: ConversionOptions) -> URL {
         let name = source.deletingPathExtension().lastPathComponent + "." + format.fileExtension
-        return append(relative: relativeDirectory(of: source, from: root), to: options.resolvedOutputFolder)
+        var base = options.resolvedOutputFolder
+        if let group = groupFolderName(for: root) {
+            base.appendPathComponent(group, isDirectory: true)
+        }
+        return append(relative: relativeDirectory(of: source, from: root), to: base)
             .appendingPathComponent(name)
     }
 
-    /// 列表里显示用的输出路径：`<输出文件夹名>/<子路径>/<文件名>`，如 "molt/歌手/专辑/x.flac"。
+    /// 列表里显示用的输出路径：`<输出文件夹名>/<所选文件夹名>/<子路径>/<文件名>`，如 "molt/梁博/专辑/x.flac"。
     static func displayPath(output: URL, source: URL, root: URL?, options: ConversionOptions) -> String {
         let rel = relativeDirectory(of: source, from: root) ?? ""
-        let parts = [options.resolvedOutputFolder.lastPathComponent] + rel.split(separator: "/").map(String.init) + [output.lastPathComponent]
+        var parts = [options.resolvedOutputFolder.lastPathComponent]
+        if let group = groupFolderName(for: root) { parts.append(group) }
+        parts += rel.split(separator: "/").map(String.init)
+        parts.append(output.lastPathComponent)
         return parts.joined(separator: "/")
     }
 
