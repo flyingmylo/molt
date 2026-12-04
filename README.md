@@ -49,11 +49,12 @@ open molt.xcodeproj      # 选中 molt scheme，⌘R 运行；⌘B 构建
 **方式二：命令行脚本（不依赖 Xcode，仅 Command Line Tools）**
 
 ```bash
-Scripts/build_app.sh             # 产物：build/molt.app（Release，ad-hoc 签名）
-cp -R build/molt.app /Applications/
+Scripts/build_app.sh --install   # 构建 + 安装到 /Applications/molt.app（会先退出正在运行的 molt）
 ```
 
-脚本用 `swiftc` 直接编译 `molt/` 下的源码、组装 `.app`、生成图标并 ad-hoc 签名，约 30 秒。产物是通用二进制（Apple Silicon + Intel），只构建本机架构可加 `TARGET=arm64-apple-macos14.0`。Xcode 的 Debug 构建只包含当前机器架构，Release 构建是通用二进制。
+脚本用 `swiftc` 直接编译 `molt/` 下的源码、组装 `.app`、生成图标并 ad-hoc 签名，约 30 秒，产物 `build/molt.app`。不加 `--install` 则只构建，可自行 `cp -R build/molt.app /Applications/`。产物是通用二进制（Apple Silicon + Intel），只构建本机架构可加 `TARGET=arm64-apple-macos14.0`。Xcode 的 Debug 构建只包含当前机器架构，Release 构建是通用二进制。
+
+macOS 上 `.app` 本身就是可安装的程序，不需要再打包：复制到「应用程序」即完成安装。本机构建的产物没有 quarantine 标记，直接能打开；拷到别的 Mac 时首次需右键 → 打开（或 `xattr -dr com.apple.quarantine molt.app`）。要做成压缩包分发可以 `ditto -c -k --keepParent build/molt.app molt.zip` 或 `hdiutil create -volname molt -srcdir build/molt.app -ov -format UDZO molt.dmg`。建议只保留一份（/Applications 里的），Xcode ⌘R 跑的实例和 `build/` 里的副本在系统看来是不同的应用，同时开着会让「打开方式」和单实例判断混乱。
 
 ### 命令行 / 回归测试工具
 
@@ -113,7 +114,7 @@ molt/
   Assets.xcassets/          图标、强调色
 Configuration/Info.plist    文档类型（.ncm）、UTI 声明
 Scripts/
-  build_app.sh              命令行构建 .app
+  build_app.sh              命令行构建 .app（--install 安装到 /Applications）
   make_icon.swift           生成应用图标
   make_test_ncm.py          生成测试用 .ncm
   core-cli/main.swift       命令行工具
