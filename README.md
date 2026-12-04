@@ -144,3 +144,7 @@ Scripts/
 - 需要 macOS 14+：唯一用到的新 API 是 Swift 的 `@Observable`，要支持 macOS 13 得换回 `ObservableObject`。
 - 远程封面依赖网易服务器：`albumPic` 地址可能失效（404 时只提示、不中断），没有本地缓存，同一专辑多首会各下载一次。
 - 若将来开启 App Sandbox 分发，需添加 `com.apple.security.network.client` 权限，远程封面才能联网。
+
+## 许可证
+
+[MIT](LICENSE)
