@@ -22,13 +22,17 @@ struct ContentView: View {
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDrop(providers)
         }
+        .navigationTitle("")   // 标题栏不显示应用名
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { store.addFilesViaPanel() } label: { Label("添加文件", systemImage: "doc.badge.plus") }
+                    .labelStyle(.titleAndIcon)   // 图标下方显示文字
                     .help("添加 NCM 文件（⌘O）")
                 Button { store.addFolderViaPanel() } label: { Label("添加文件夹", systemImage: "folder.badge.plus") }
+                    .labelStyle(.titleAndIcon)
                     .help("添加文件夹（⇧⌘O）")
                 Button { store.remove(ids: selection); selection.removeAll() } label: { Label("移除所选", systemImage: "minus") }
+                    .labelStyle(.titleAndIcon)
                     .disabled(selection.isEmpty)
                     .help("从列表移除（不会删除文件）")
             }

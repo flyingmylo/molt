@@ -14,7 +14,10 @@ final class ConversionStore {
     /// 用户停止过这一批：之后才探测完的条目不再自动触发转换，直到用户再次点「开始转换」或添加新文件
     private var autoStartSuppressed = false
     var options: ConversionOptions {
-        didSet { saveOptions() }
+        didSet {
+            saveOptions()
+            refreshPlannedOutputs()
+        }
     }
 
     private let defaults: UserDefaults
@@ -89,11 +92,26 @@ final class ConversionStore {
                 item.format = p.format
                 item.properties = p.properties
                 item.coverLength = p.coverLength
+                item.metadataFailed = p.metadataFailed
                 item.state = .pending
+                item.plannedOutput = plannedOutput(for: item, format: p.format)
             case .failure(let error):
                 item.state = .failed(error.localizedDescription)
             }
             autoStartIfNeeded()
+        }
+    }
+
+    /// 等待中的条目预计输出到哪里（列表里回显，让用户在开始前确认）
+    private func plannedOutput(for item: ConversionItem, format: AudioFormat) -> String {
+        Converter.displayPath(output: Converter.outputURL(for: item.url, format: format, root: item.root, options: options),
+                              source: item.url, root: item.root, options: options)
+    }
+
+    /// 输出设置变化后，还没开始的条目重新计算预计输出位置
+    private func refreshPlannedOutputs() {
+        for item in items where item.isPendingOrProbing {
+            if let f = item.format { item.plannedOutput = plannedOutput(for: item, format: f) }
         }
     }
 
@@ -169,7 +187,9 @@ final class ConversionStore {
             Result {
                 try Converter.convert(url: url, root: root, options: opts, remoteCover: remoteCover) { p in
                     Task { @MainActor in
-                        if item.state == .converting { item.progress = p }
+                        guard item.state == .converting else { return }
+                        item.progress = p
+                        item.phaseText = Self.phaseText(progress: p, item: item, options: opts, remoteCover: remoteCover)
                     }
                 }
             }
@@ -180,13 +200,28 @@ final class ConversionStore {
             item.outputDisplay = Converter.displayPath(output: out, source: url, root: root, options: opts)
             item.progress = 1
             item.state = .done
-            let notes = [warning, coverWarning].compactMap { $0 }
+            var notes = [warning, coverWarning].compactMap { $0 }
+            if item.coverLength == 0, remoteCover != nil { notes.append("封面来自网络下载") }
             item.note = notes.isEmpty ? nil : notes.joined(separator: "；")
         case .success(.skipped(let reason)):
             item.state = .skipped(reason)
         case .failure(let error):
             item.state = .failed(error.localizedDescription)
         }
+    }
+
+    /// 转换进度对应阶段说明（解密 0–85%，写标签 85–90%，校验 90–97%）
+    private static func phaseText(progress p: Double, item: ConversionItem, options: ConversionOptions, remoteCover: Data?) -> String? {
+        if p < 0.85 { return "正在解密 \(Int(p / 0.85 * 100))%" }
+        if p < 0.9 {
+            let hasCover = item.coverLength > 0 || remoteCover != nil
+            if !options.embedTags || (item.coverLength == 0 && remoteCover == nil && item.metadataFailed) {
+                return "正在写入文件…"
+            }
+            return hasCover ? "正在写入标签与封面…" : "正在写入标签…"
+        }
+        if p < 1 { return options.deepVerify ? "正在校验…" : "正在完成…" }
+        return nil
     }
 
     /// 重试失败项。overwriting = 重新转换已完成 / 已跳过的项：之前生成的同名输出还在，必须覆盖，否则只会再次「已跳过」。

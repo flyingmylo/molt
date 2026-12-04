@@ -16,7 +16,8 @@ struct ConversionOptions: Codable, Equatable, Sendable {
     var embedTags = true
     var deepVerify = true
     var trashOriginal = false
-    var autoStart = true
+    /// 默认关闭：先把文件/文件夹加进列表确认输出位置，再一次性开始
+    var autoStart = false
     /// NCM 内没有封面时，按元数据里的地址联网下载封面
     var remoteCover = false
 
@@ -24,7 +25,7 @@ struct ConversionOptions: Codable, Equatable, Sendable {
     var resolvedOutputFolder: URL { outputFolder ?? Self.defaultOutputFolder }
 
     init(outputFolder: URL? = nil, overwrite: Bool = false, embedTags: Bool = true,
-         deepVerify: Bool = true, trashOriginal: Bool = false, autoStart: Bool = true, remoteCover: Bool = false) {
+         deepVerify: Bool = true, trashOriginal: Bool = false, autoStart: Bool = false, remoteCover: Bool = false) {
         self.outputFolder = outputFolder
         self.overwrite = overwrite
         self.embedTags = embedTags
@@ -44,7 +45,7 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         embedTags = try c.decodeIfPresent(Bool.self, forKey: .embedTags) ?? true
         deepVerify = try c.decodeIfPresent(Bool.self, forKey: .deepVerify) ?? true
         trashOriginal = try c.decodeIfPresent(Bool.self, forKey: .trashOriginal) ?? false
-        autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? true
+        autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? false
         remoteCover = try c.decodeIfPresent(Bool.self, forKey: .remoteCover) ?? false
         if let path = try c.decodeIfPresent(String.self, forKey: .outputFolder), !path.isEmpty {
             outputFolder = URL(filePath: path, directoryHint: .isDirectory)

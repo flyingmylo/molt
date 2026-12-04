@@ -26,11 +26,15 @@ final class ConversionItem: Identifiable {
     var properties: AudioProperties?
     /// NCM 内嵌封面的大小，0 = 没有（此时可按 info.albumPicURL 联网下载）
     var coverLength = 0
+    /// NCM 里的元数据解不出来（标题退回了文件名）
+    var metadataFailed = false
     /// 转换过程中的阶段性说明（如「正在下载封面…」），显示在第二行
     var phaseText: String?
     var outputURL: URL?
     /// 列表里显示的输出路径（输出文件夹名/所选文件夹名/子路径/文件名），由 store 在完成后填写
     var outputDisplay: String?
+    /// 等待中的条目预计的输出位置（显示用），由 store 在探测完成和设置变化时填写
+    var plannedOutput: String?
     var note: String?
     /// 下一次转换时忽略「覆盖同名文件」设置强制覆盖（重新转换用），用完即清
     var overwriteOnce = false
@@ -77,7 +81,9 @@ final class ConversionItem: Identifiable {
         case .probing:
             return "正在读取…"
         case .pending:
-            return [technicalSummary, fileSize.map(Fmt.fileSize)].compactMap { $0 }.joined(separator: " · ")
+            var parts = [technicalSummary, coverLength > 0 ? "有封面" : "无封面", fileSize.map(Fmt.fileSize)].compactMap { $0 }
+            if let plannedOutput { parts.append("将输出到 " + plannedOutput) }
+            return parts.joined(separator: " · ")
         case .converting:
             return phaseText ?? "正在转换 \(Int(progress * 100))%"
         case .done:
