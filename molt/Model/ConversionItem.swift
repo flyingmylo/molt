@@ -81,7 +81,7 @@ final class ConversionItem: Identifiable {
         case .probing:
             return "正在读取…"
         case .pending:
-            var parts = [technicalSummary, coverLength > 0 ? "有封面" : "无封面", fileSize.map(Fmt.fileSize)].compactMap { $0 }
+            var parts = [technicalSummary, coverLength > 0 ? "含封面" : "无封面", fileSize.map(Fmt.fileSize)].compactMap { $0 }
             if let plannedOutput { parts.append("将输出到 " + plannedOutput) }
             return parts.joined(separator: " · ")
         case .converting:
