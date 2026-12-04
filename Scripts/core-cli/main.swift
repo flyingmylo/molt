@@ -19,7 +19,7 @@ func usage() -> Never {
       ncmcli probe <file.ncm>
       ncmcli cover <file.ncm> <out.jpg>
       ncmcli convert --raw <file.ncm> <out.flac|mp3>
-      ncmcli convert [--no-tags] [--no-verify] [--overwrite] <file.ncm> <output-file>
+      ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--remote-cover] <file.ncm> <output-file>
       ncmcli batch [--dry] [--overwrite] [--out-dir=<dir>] [--sub=<name>] <folder>
     """)
     exit(2)
@@ -86,11 +86,22 @@ do {
             trashOriginal: false,
             autoStart: false
         )
+        // NCM 没有内嵌封面时按元数据地址下载（模拟 App 的「联网下载封面」开关）
+        var remoteCover: Data? = nil
+        if flags.contains("--remote-cover"), reader.cover == nil, let pic = reader.info.albumPicURL {
+            let t0 = Date()
+            do {
+                remoteCover = try CoverFetcher.fetchSync(pic)
+                print("cover: downloaded \(remoteCover!.count) bytes from \(pic.absoluteString) in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+            } catch {
+                print("cover: download FAILED from \(pic.absoluteString): \(error.localizedDescription)")
+            }
+        }
         let expected = Converter.outputURL(for: src, format: reader.detectedFormat, options: options)
         if expected.standardizedFileURL != dst.standardizedFileURL, fm.fileExists(atPath: expected.path) {
             try fm.removeItem(at: expected)
         }
-        let outcome = try Converter.convert(url: src, options: options, progress: progress)
+        let outcome = try Converter.convert(url: src, options: options, remoteCover: remoteCover, progress: progress)
         print("")
         switch outcome {
         case .done(let out, let tagsEmbedded, let warning):

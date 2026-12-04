@@ -29,6 +29,7 @@
 - **成功后把 .ncm 原文件移到废纸篓**：默认保留原文件。
 - **添加后自动开始转换**。
 - **写入标题 / 艺术家 / 专辑 / 封面**：标签来自 NCM 内嵌的元数据（网易云的 FLAC 本身不带标签，直接解密出来的文件在播放器里会显示「未知标题」，所以默认写入）。只替换标题 / 艺术家 / 专辑 / 封面 / 注释，音频内部已有的其他标签（音轨号、风格等）保留；NCM 里没有封面时保留音频内部原有的封面。
+- **NCM 内无封面时联网下载封面**（默认关闭）：网易云 3.x 部分版本下载的 ncm 不再内嵌封面，只在元数据里留一个 `albumPic` 地址。开启后按该地址从网易服务器（`p*.music.126.net`）获取封面并写入；只接受 JPEG / PNG，最大 15 MB，超时 15 秒，失败不影响转换，结果行会提示原因。关闭时不访问网络。
 - **转换后完整解码校验**：用 AVFoundation 把输出文件完整解码一遍，核对帧数；耗时约 1 秒/首。
 
 容错：NCM 里的元数据解不出来（文件损坏）不影响音频，标题退回文件名并在列表里给出提示；NCM 既无元数据也无封面时不改动音频内部自带的标签。强制退出留下的临时文件会在下次启动时自动清理；转换中退出会先确认。
@@ -63,6 +64,7 @@ DEVELOPER_DIR=/Library/Developer/CommandLineTools xcrun swiftc -O \
 build/ncmcli probe  a.ncm                      # 打印元数据、格式、音频参数
 build/ncmcli convert --raw a.ncm /tmp/a.flac   # 仅解密，不写标签
 build/ncmcli convert a.ncm /tmp/a-tagged.flac  # 完整流程（与 App 一致）
+build/ncmcli convert --remote-cover a.ncm /tmp/a.flac  # NCM 无封面时联网下载封面（对应设置里的开关）
 build/ncmcli batch --dry 音乐文件夹             # 预览整包转换的输出路径
 build/ncmcli batch --out-dir=/tmp/out 音乐文件夹   # 指定输出文件夹；--sub=名称 改子目录名，--overwrite 覆盖
 ```
@@ -99,6 +101,7 @@ molt/
     NCMReader.swift         容器解析、元数据解密、音频流解密
     AudioInfo.swift         FLAC STREAMINFO 解析
     TagWriter.swift         FLAC / ID3v2 标签与封面写入
+    CoverFetcher.swift      NCM 无封面时按元数据地址联网下载封面
     Converter.swift         转换流程、选项、校验
   Model/
     ConversionItem.swift    单个任务的状态与展示信息
@@ -122,3 +125,4 @@ Scripts/
 - 内部音频为 FLAC 或 MP3 时可写标签；其他格式（极少见）会原样解密输出，不加标签。
 - 需要 macOS 14 或更高版本（唯一用到的新 API 是 Swift 的 `@Observable` / Observation 框架；要支持 macOS 13 得换回 `ObservableObject`）。Apple Silicon 与 Intel（含 Rosetta）都可用。
 - 自行分发给他人的话需要 Developer ID 签名并公证，否则对方要在「隐私与安全性」里放行；自己本机使用没有这个问题。
+- 远程封面依赖网易服务器（`albumPic` 地址可能失效，返回 404 时只提示、不中断）；参考实现 ncmdump-go 的做法，未做本地缓存。

@@ -44,6 +44,8 @@ struct NCMTrackInfo: Equatable, Sendable {
     var album: String
     var bitrate: Int?
     var durationMS: Int?
+    /// 元数据里的专辑封面地址（网易云 3.x 部分版本的 ncm 不再内嵌封面，只剩这个地址）
+    var albumPicURL: URL?
 
     var artistLine: String { artists.joined(separator: ", ") }
 }
@@ -104,7 +106,7 @@ final class NCMReader {
                 let raw = try Self.readBytes(handle, metaLen, "元数据")   // 只有读文件失败才会抛出
                 parsedInfo = Self.decodeMetadata(raw, fallbackName: fallbackName)
             }
-            info = parsedInfo ?? NCMTrackInfo(format: "", title: fallbackName, artists: [], album: "", bitrate: nil, durationMS: nil)
+            info = parsedInfo ?? NCMTrackInfo(format: "", title: fallbackName, artists: [], album: "", bitrate: nil, durationMS: nil, albumPicURL: nil)
             hasMetadata = (parsedInfo != nil)
             metadataFailed = (metaLen > 0 && parsedInfo == nil)
 
@@ -221,13 +223,16 @@ final class NCMReader {
         let album = (obj["album"] as? String) ?? (obj["albumName"] as? String) ?? ""
         let bitrate = (obj["bitrate"] as? Int) ?? ((obj["bitrate"] as? String).flatMap(Int.init))
         let duration = (obj["duration"] as? Int) ?? ((obj["duration"] as? String).flatMap(Int.init))
+        let picString = (obj["albumPic"] as? String) ?? (obj["albumPicUrl"] as? String) ?? ""
+        let picURL = URL(string: picString).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
         return NCMTrackInfo(
             format: (obj["format"] as? String ?? "").lowercased(),
             title: title.isEmpty ? fallbackName : title,
             artists: artists,
             album: album,
             bitrate: bitrate,
-            durationMS: duration
+            durationMS: duration,
+            albumPicURL: picURL
         )
     }
 }

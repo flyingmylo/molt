@@ -54,6 +54,12 @@ struct SettingsView: View {
             Section("处理") {
                 Toggle("添加后自动开始转换", isOn: $store.options.autoStart)
                 Toggle("写入标题 / 艺术家 / 专辑 / 封面", isOn: $store.options.embedTags)
+                Toggle("NCM 内无封面时联网下载封面", isOn: $store.options.remoteCover)
+                    .disabled(!store.options.embedTags)
+                Text("网易云 3.x 部分版本下载的 ncm 不再内嵌封面，只剩元数据里的地址。开启后按该地址从网易服务器获取封面；下载失败不影响转换。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 20)
                 Toggle("转换后完整解码校验（更慢，更稳）", isOn: $store.options.deepVerify)
             }
 

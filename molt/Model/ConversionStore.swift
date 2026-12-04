@@ -82,6 +82,7 @@ final class ConversionStore {
                 item.info = p.info
                 item.format = p.format
                 item.properties = p.properties
+                item.coverLength = p.coverLength
                 item.state = .pending
             case .failure(let error):
                 item.state = .failed(error.localizedDescription)
@@ -128,6 +129,7 @@ final class ConversionStore {
         item.state = .converting
         item.progress = 0
         item.note = nil
+        item.phaseText = nil
         item.outputURL = nil
         item.outputDisplay = nil
         let url = item.url
@@ -137,9 +139,23 @@ final class ConversionStore {
             opts.overwrite = true
             item.overwriteOnce = false
         }
+
+        // NCM 没有内嵌封面时，按元数据里的地址联网下载；失败不影响转换
+        var remoteCover: Data? = nil
+        var coverWarning: String? = nil
+        if opts.embedTags, opts.remoteCover, item.coverLength == 0, let pic = item.info?.albumPicURL {
+            item.phaseText = "正在下载封面…"
+            do {
+                remoteCover = try await CoverFetcher.fetch(pic)
+            } catch {
+                coverWarning = "封面下载失败（\(error.localizedDescription)），输出文件没有封面"
+            }
+            item.phaseText = nil
+        }
+
         let result = await Task.detached(priority: .userInitiated) { () -> Result<ConversionOutcome, Error> in
             Result {
-                try Converter.convert(url: url, root: root, options: opts) { p in
+                try Converter.convert(url: url, root: root, options: opts, remoteCover: remoteCover) { p in
                     Task { @MainActor in
                         if item.state == .converting { item.progress = p }
                     }
@@ -152,7 +168,8 @@ final class ConversionStore {
             item.outputDisplay = Converter.displayPath(output: out, source: url, root: root, options: opts)
             item.progress = 1
             item.state = .done
-            item.note = warning
+            let notes = [warning, coverWarning].compactMap { $0 }
+            item.note = notes.isEmpty ? nil : notes.joined(separator: "；")
         case .success(.skipped(let reason)):
             item.state = .skipped(reason)
         case .failure(let error):

@@ -24,6 +24,10 @@ final class ConversionItem: Identifiable {
     var info: NCMTrackInfo?
     var format: AudioFormat?
     var properties: AudioProperties?
+    /// NCM 内嵌封面的大小，0 = 没有（此时可按 info.albumPicURL 联网下载）
+    var coverLength = 0
+    /// 转换过程中的阶段性说明（如「正在下载封面…」），显示在第二行
+    var phaseText: String?
     var outputURL: URL?
     /// 列表里显示的输出路径（相对 root 或输出文件夹），由 store 在完成后填写
     var outputDisplay: String?
@@ -75,7 +79,7 @@ final class ConversionItem: Identifiable {
         case .pending:
             return [technicalSummary, fileSize.map(Fmt.fileSize)].compactMap { $0 }.joined(separator: " · ")
         case .converting:
-            return "正在转换 \(Int(progress * 100))%"
+            return phaseText ?? "正在转换 \(Int(progress * 100))%"
         case .done:
             var parts = [technicalSummary, "→ " + (outputDisplay ?? outputURL?.lastPathComponent ?? "")].compactMap { $0 }
             if let note { parts.append(note) }

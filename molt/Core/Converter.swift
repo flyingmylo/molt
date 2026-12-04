@@ -12,9 +12,11 @@ struct ConversionOptions: Codable, Equatable, Sendable {
     var deepVerify = true
     var trashOriginal = false
     var autoStart = true
+    /// NCM 内没有封面时，按元数据里的地址联网下载封面
+    var remoteCover = false
 
     init(outputFolder: URL? = nil, batchSubfolder: String = "已转换", overwrite: Bool = false, embedTags: Bool = true,
-         deepVerify: Bool = true, trashOriginal: Bool = false, autoStart: Bool = true) {
+         deepVerify: Bool = true, trashOriginal: Bool = false, autoStart: Bool = true, remoteCover: Bool = false) {
         self.outputFolder = outputFolder
         self.batchSubfolder = batchSubfolder
         self.overwrite = overwrite
@@ -22,10 +24,11 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         self.deepVerify = deepVerify
         self.trashOriginal = trashOriginal
         self.autoStart = autoStart
+        self.remoteCover = remoteCover
     }
 
     private enum CodingKeys: String, CodingKey {
-        case outputFolder, batchSubfolder, overwrite, embedTags, deepVerify, trashOriginal, autoStart
+        case outputFolder, batchSubfolder, overwrite, embedTags, deepVerify, trashOriginal, autoStart, remoteCover
     }
 
     init(from decoder: Decoder) throws {
@@ -36,6 +39,7 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         deepVerify = try c.decodeIfPresent(Bool.self, forKey: .deepVerify) ?? true
         trashOriginal = try c.decodeIfPresent(Bool.self, forKey: .trashOriginal) ?? false
         autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? true
+        remoteCover = try c.decodeIfPresent(Bool.self, forKey: .remoteCover) ?? false
         if let path = try c.decodeIfPresent(String.self, forKey: .outputFolder), !path.isEmpty {
             outputFolder = URL(filePath: path, directoryHint: .isDirectory)
         } else {
@@ -52,6 +56,7 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         try c.encode(deepVerify, forKey: .deepVerify)
         try c.encode(trashOriginal, forKey: .trashOriginal)
         try c.encode(autoStart, forKey: .autoStart)
+        try c.encode(remoteCover, forKey: .remoteCover)
     }
 }
 
@@ -148,13 +153,16 @@ enum Converter {
         var properties: AudioProperties?
         var metadataFailed: Bool
         var hasMetadata: Bool
+        /// NCM 内嵌封面的大小（0 = 没有内嵌封面）
+        var coverLength: Int
     }
 
     static func probe(url: URL) throws -> ProbeResult {
         let reader = try NCMReader(url: url)
         return ProbeResult(info: reader.info, format: reader.detectedFormat, properties: reader.properties,
                            metadataFailed: reader.metadataFailed,
-                           hasMetadata: reader.hasMetadata)
+                           hasMetadata: reader.hasMetadata,
+                           coverLength: reader.cover?.count ?? 0)
     }
 
     /// 源文件所在目录相对 `root` 的子路径（如 "歌手/专辑"）；root 为 nil 或源文件不在 root 下时为 nil。
@@ -221,9 +229,12 @@ enum Converter {
         return output.lastPathComponent
     }
 
-    static func convert(url source: URL, root: URL? = nil, options: ConversionOptions, progress: @escaping (Double) -> Void) throws -> ConversionOutcome {
+    /// - Parameter remoteCover: 调用方在 NCM 没有内嵌封面时下载好的封面（见 CoverFetcher），仅当 NCM 无封面时使用
+    static func convert(url source: URL, root: URL? = nil, options: ConversionOptions, remoteCover: Data? = nil,
+                        progress: @escaping (Double) -> Void) throws -> ConversionOutcome {
         let reader = try NCMReader(url: source)
         let format = reader.detectedFormat
+        let cover = reader.cover ?? remoteCover
         let out = outputURL(for: source, format: format, root: root, options: options)
         let fm = FileManager.default
 
@@ -247,7 +258,7 @@ enum Converter {
         try reader.writeDecryptedAudio(to: tempRaw) { p in progress(p * 0.85) }
 
         // NCM 里既没有元数据也没有封面时不动内部文件自带的标签（避免用文件名覆盖掉原有标题）
-        let wantsTags = options.embedTags && (reader.hasMetadata || reader.cover != nil)
+        let wantsTags = options.embedTags && (reader.hasMetadata || cover != nil)
         var tagsEmbedded = true
         var tagError: Error?
         if wantsTags {
@@ -258,7 +269,7 @@ enum Converter {
                     album: reader.info.album,
                     comment: "由 molt 解包，音频未重编码"
                 )
-                try TagWriter.embed(for: format, input: tempRaw, output: tempOut, tags: tags, cover: reader.cover)
+                try TagWriter.embed(for: format, input: tempRaw, output: tempOut, tags: tags, cover: cover)
                 try fm.removeItem(at: tempRaw)
             } catch {
                 // 标签失败不影响音频本身：退回未打标签的音频 + 独立封面文件
@@ -266,7 +277,7 @@ enum Converter {
                 tagError = error
                 try? fm.removeItem(at: tempOut)
                 try fm.moveItem(at: tempRaw, to: tempOut)
-                if let cover = reader.cover {
+                if let cover {
                     try? cover.write(to: dir.appendingPathComponent("\(stem).jpg"))
                 }
             }
