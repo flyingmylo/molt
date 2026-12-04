@@ -1,0 +1,243 @@
+import Foundation
+import AppKit
+import Observation
+import UniformTypeIdentifiers
+
+/// 所有任务的状态中心。所有方法都必须在主线程调用。
+@MainActor
+@Observable
+final class ConversionStore {
+    private(set) var items: [ConversionItem] = []
+    var isRunning = false
+    /// 用户点了「停止」：当前文件转完后不再取下一个
+    private(set) var stopRequested = false
+    var options: ConversionOptions {
+        didSet { saveOptions() }
+    }
+
+    private let defaults: UserDefaults
+    private static let optionsKey = "ConversionOptions"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        options = Self.loadOptions(from: defaults)
+        TempFileJournal.removeStale(defaults: defaults)
+    }
+
+    // MARK: - 添加
+
+    func add(urls: [URL]) {
+        Task {
+            // 目录遍历可能很慢（比如拖进了整个主目录），放到后台
+            let files = await Task.detached(priority: .userInitiated) {
+                urls.flatMap { Self.expand($0) }
+            }.value
+            appendAndProbe(files)
+        }
+    }
+
+    private func appendAndProbe(_ files: [(url: URL, root: URL?)]) {
+        let existing = Set(items.map { $0.url.standardizedFileURL.path })
+        var seen: Set<String> = []
+        let fresh = files
+            .map { (url: $0.url.standardizedFileURL, root: $0.root?.standardizedFileURL) }
+            .filter { !existing.contains($0.url.path) && seen.insert($0.url.path).inserted }
+            // 按完整路径排序：同一文件夹的文件在列表里挨在一起
+            .sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
+        guard !fresh.isEmpty else { return }
+        let new = fresh.map { ConversionItem(url: $0.url, root: $0.root) }
+        items.append(contentsOf: new)
+        for item in new { probe(item) }
+        if options.autoStart { start() }
+    }
+
+    /// 文件直接加入；文件夹递归搜索 .ncm（跳过隐藏项与 Package），并记下所添加的文件夹作为 root（决定输出位置）。
+    nonisolated static func expand(_ url: URL) -> [(url: URL, root: URL?)] {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return [] }
+        if isDir.boolValue {
+            guard !url.lastPathComponent.hasPrefix("."), url.pathExtension.lowercased() != "app",
+                  let e = fm.enumerator(at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
+            else { return [] }
+            var out: [(url: URL, root: URL?)] = []
+            for case let f as URL in e where f.pathExtension.lowercased() == "ncm" {
+                out.append((url: f, root: url))
+            }
+            return out
+        }
+        return url.pathExtension.lowercased() == "ncm" ? [(url: url, root: nil)] : []
+    }
+
+    private func probe(_ item: ConversionItem) {
+        item.state = .probing
+        let url = item.url
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { Result { try Converter.probe(url: url) } }.value
+            switch result {
+            case .success(let p):
+                item.info = p.info
+                item.format = p.format
+                item.properties = p.properties
+                item.state = .pending
+            case .failure(let error):
+                item.state = .failed(error.localizedDescription)
+            }
+            if options.autoStart { start() }
+        }
+    }
+
+    // MARK: - 转换
+
+    func start() {
+        guard !isRunning else { return }
+        stopRequested = false
+        isRunning = true
+        Task {
+            defer { isRunning = false }
+            while !stopRequested, let item = items.first(where: { $0.state == .pending }) {
+                await convert(item)
+            }
+        }
+    }
+
+    /// 当前文件转完后停止；剩余条目保持「等待」。
+    func stop() {
+        stopRequested = true
+    }
+
+    private func convert(_ item: ConversionItem, options override: ConversionOptions? = nil) async {
+        item.state = .converting
+        item.progress = 0
+        item.note = nil
+        item.outputURL = nil
+        item.outputDisplay = nil
+        let url = item.url
+        let root = item.root
+        let options = override ?? options
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<ConversionOutcome, Error> in
+            Result {
+                try Converter.convert(url: url, root: root, options: options) { p in
+                    Task { @MainActor in
+                        if item.state == .converting { item.progress = p }
+                    }
+                }
+            }
+        }.value
+        switch result {
+        case .success(.done(let out, _, let warning)):
+            item.outputURL = out
+            item.outputDisplay = Converter.displayPath(output: out, source: url, root: root, options: options)
+            item.progress = 1
+            item.state = .done
+            item.note = warning
+        case .success(.skipped(let reason)):
+            item.state = .skipped(reason)
+        case .failure(let error):
+            item.state = .failed(error.localizedDescription)
+        }
+    }
+
+    func retry(_ item: ConversionItem, overwriting: Bool = false) {
+        guard !isRunning else { return }
+        item.state = .pending
+        item.progress = 0
+        item.note = nil
+        if overwriting {
+            var o = options
+            o.overwrite = true
+            Task { await convert(item, options: o) }
+        } else {
+            start()
+        }
+    }
+
+    // MARK: - 列表管理
+
+    func remove(ids: Set<UUID>) {
+        items.removeAll { ids.contains($0.id) && $0.state != .converting }
+    }
+
+    func clearFinished() {
+        items.removeAll { $0.isFinished }
+    }
+
+    func revealSource(_ item: ConversionItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+
+    func revealOutput(_ item: ConversionItem) {
+        guard let out = item.outputURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([out])
+    }
+
+    // MARK: - 面板
+
+    private static var ncmType: UTType { UTType(filenameExtension: "ncm") ?? .data }
+
+    func addFilesViaPanel() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = false
+        p.canChooseFiles = true
+        p.allowsMultipleSelection = true
+        p.allowedContentTypes = [Self.ncmType]
+        p.message = "选择要转换的 .ncm 文件"
+        if p.runModal() == .OK { add(urls: p.urls) }
+    }
+
+    func addFolderViaPanel() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = true
+        p.message = "选择包含 .ncm 文件的文件夹（会递归搜索）"
+        if p.runModal() == .OK { add(urls: p.urls) }
+    }
+
+    func chooseOutputFolder(completion: ((URL?) -> Void)? = nil) {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.prompt = "选择"
+        let chosen = p.runModal() == .OK ? p.url : nil
+        options.outputFolder = chosen
+        completion?(chosen)
+    }
+
+    // MARK: - 统计
+
+    var pendingCount: Int { items.filter { $0.isPendingOrProbing }.count }
+    var finishedCount: Int { items.filter { $0.isFinished }.count }
+    var doneCount: Int { items.filter { $0.state == .done }.count }
+    var failedCount: Int { items.filter { if case .failed = $0.state { return true }; return false }.count }
+    var skippedCount: Int { items.filter { if case .skipped = $0.state { return true }; return false }.count }
+
+    var overallProgress: Double {
+        items.isEmpty ? 0 : items.reduce(0) { $0 + $1.progress } / Double(items.count)
+    }
+
+    var statusText: String {
+        if items.isEmpty { return "" }
+        if isRunning {
+            return (stopRequested ? "正在停止… " : "正在转换… ") + "已处理 \(finishedCount) / \(items.count)"
+        }
+        var parts = ["已处理 \(finishedCount) / \(items.count)", "成功 \(doneCount)"]
+        if skippedCount > 0 { parts.append("跳过 \(skippedCount)") }
+        if failedCount > 0 { parts.append("失败 \(failedCount)") }
+        if pendingCount > 0 { parts.append("等待 \(pendingCount)") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - 持久化
+
+    private static func loadOptions(from defaults: UserDefaults) -> ConversionOptions {
+        guard let data = defaults.data(forKey: optionsKey) else { return ConversionOptions() }
+        return (try? JSONDecoder().decode(ConversionOptions.self, from: data)) ?? ConversionOptions()
+    }
+
+    private func saveOptions() {
+        if let data = try? JSONEncoder().encode(options) {
+            defaults.set(data, forKey: Self.optionsKey)
+        }
+    }
+}

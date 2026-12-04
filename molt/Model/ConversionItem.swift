@@ -1,0 +1,106 @@
+import Foundation
+import Observation
+
+/// 列表中的一条转换任务。
+@MainActor
+@Observable
+final class ConversionItem: Identifiable {
+    enum State: Equatable {
+        case probing
+        case pending
+        case converting
+        case done
+        case failed(String)
+        case skipped(String)
+    }
+
+    let id = UUID()
+    let url: URL
+    /// 通过文件夹批量添加时，所添加的那个文件夹；单个添加的文件为 nil
+    let root: URL?
+    var state: State = .probing
+    var progress: Double = 0
+    var fileSize: Int64?
+    var info: NCMTrackInfo?
+    var format: AudioFormat?
+    var properties: AudioProperties?
+    var outputURL: URL?
+    /// 列表里显示的输出路径（相对 root 或输出文件夹），由 store 在完成后填写
+    var outputDisplay: String?
+    var note: String?
+
+    init(url: URL, root: URL? = nil) {
+        self.url = url
+        self.root = root
+        self.fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
+    }
+
+    var isSkipped: Bool {
+        if case .skipped = state { return true }
+        return false
+    }
+
+    var isFinished: Bool {
+        switch state {
+        case .done, .failed, .skipped: return true
+        default: return false
+        }
+    }
+
+    var isPendingOrProbing: Bool {
+        state == .probing || state == .pending
+    }
+
+    var technicalSummary: String? {
+        guard let format else { return nil }
+        switch format {
+        case .flac:
+            guard let p = properties else { return "FLAC" }
+            return "FLAC · \(p.bitsPerSample)bit · \(Fmt.sampleRate(p.sampleRate))" + (p.duration.map { " · \(Fmt.duration($0))" } ?? "")
+        case .mp3:
+            var parts = ["MP3"]
+            if let b = info?.bitrate, b > 0 { parts.append(Fmt.bitrate(b)) }
+            if let ms = info?.durationMS, ms > 0 { parts.append(Fmt.duration(Double(ms) / 1000)) }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    /// 列表第二行的说明文字。
+    var detailText: String {
+        switch state {
+        case .probing:
+            return "正在读取…"
+        case .pending:
+            return [technicalSummary, fileSize.map(Fmt.fileSize)].compactMap { $0 }.joined(separator: " · ")
+        case .converting:
+            return "正在转换 \(Int(progress * 100))%"
+        case .done:
+            var parts = [technicalSummary, "→ " + (outputDisplay ?? outputURL?.lastPathComponent ?? "")].compactMap { $0 }
+            if let note { parts.append(note) }
+            return parts.joined(separator: " · ")
+        case .failed(let message):
+            return message
+        case .skipped(let reason):
+            return reason
+        }
+    }
+}
+
+enum Fmt {
+    static func duration(_ seconds: Double) -> String {
+        let t = Int(seconds.rounded())
+        return String(format: "%d:%02d", t / 60, t % 60)
+    }
+
+    static func sampleRate(_ hz: Int) -> String {
+        hz % 1000 == 0 ? "\(hz / 1000) kHz" : String(format: "%.1f kHz", Double(hz) / 1000)
+    }
+
+    static func bitrate(_ bps: Int) -> String {
+        bps >= 1_000_000 ? String(format: "%.1f Mbps", Double(bps) / 1_000_000) : "\(bps / 1000) kbps"
+    }
+
+    static func fileSize(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
