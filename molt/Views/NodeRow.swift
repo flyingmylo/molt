@@ -20,7 +20,6 @@ struct NodeRow: View {
             }
         case .folder(let name, let url, let itemCount, _, let outputDisplay):
             HStack(spacing: 8) {
-                Spacer().frame(width: CGFloat(depth) * Self.indentPerLevel)
                 Button(action: onToggle) {
                     Image(systemName: isCollapsed ? "folder" : "folder.fill")
                         .font(.system(size: 16))
@@ -48,6 +47,7 @@ struct NodeRow: View {
                 }
             }
             .padding(.vertical, 2)
+            .padding(.leading, CGFloat(depth) * Self.indentPerLevel)   // 与同层文件行的状态图标对齐
             .contentShape(Rectangle())
             .contextMenu {
                 Button("在 Finder 中显示文件夹") { NSWorkspace.shared.activateFileViewerSelecting([url]) }

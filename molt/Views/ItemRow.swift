@@ -7,9 +7,6 @@ struct ItemRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if leadingIndent > 0 {
-                Spacer().frame(width: leadingIndent)
-            }
             statusIcon
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {
@@ -41,6 +38,7 @@ struct ItemRow: View {
             }
         }
         .padding(.vertical, 2)
+        .padding(.leading, leadingIndent)
         .contextMenu {
             Button("在 Finder 中显示源文件") { store.revealSource(item) }
             if item.outputURL != nil {

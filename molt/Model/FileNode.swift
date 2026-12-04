@@ -10,7 +10,8 @@ struct FileNode: Identifiable, Hashable {
         case file(itemID: UUID)
     }
 
-    /// 文件夹：由完整路径生成（稳定，列表展开状态与选择能跨刷新保持）；文件：就是 item.id
+    /// 文件夹：由「所选文件夹路径 + 子路径」生成（稳定，列表折叠状态与选择能跨刷新保持；
+    /// 同一子目录通过两个不同的所选文件夹添加时也是两个节点）；文件：就是 item.id
     let id: UUID
     let kind: Kind
 
@@ -28,6 +29,10 @@ struct FileNode: Identifiable, Hashable {
         if case .file(let itemID) = kind { return [itemID] }
         return children?.flatMap(\.itemIDs) ?? []
     }
+
+    // 只按 id 比较 / 哈希：不要递归比较整棵子树
+    static func == (lhs: FileNode, rhs: FileNode) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
     static func stableID(forPath path: String) -> UUID {
         var bytes = Array(SHA256.hash(data: Data(path.utf8)).prefix(16))
@@ -120,7 +125,7 @@ enum FileTreeBuilder {
         for item in builder.files {
             children.append(FileNode(id: item.id, kind: .file(itemID: item.id)))
         }
-        return FileNode(id: FileNode.stableID(forPath: path),
+        return FileNode(id: FileNode.stableID(forPath: root.path + "\u{1}" + relative),
                         kind: .folder(name: name, url: URL(fileURLWithPath: path, isDirectory: true),
                                       itemCount: builder.count, children: children,
                                       outputDisplay: Converter.displayDirectory(relative: relative, root: root, options: options)))

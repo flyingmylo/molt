@@ -7,7 +7,12 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class ConversionStore {
-    private(set) var items: [ConversionItem] = []
+    private(set) var items: [ConversionItem] = [] {
+        didSet { rebuildTree() }
+    }
+    /// 列表的树形结构（所选文件夹 → 子目录 → 文件），只在任务列表或输出设置变化时重建
+    private(set) var nodes: [FileNode] = []
+    private var itemsByID: [UUID: ConversionItem] = [:]
     var isRunning = false
     /// 用户点了「停止」：当前文件转完后不再取下一个
     private(set) var stopRequested = false
@@ -17,6 +22,7 @@ final class ConversionStore {
         didSet {
             saveOptions()
             refreshPlannedOutputs()
+            rebuildTree()
         }
     }
 
@@ -27,6 +33,11 @@ final class ConversionStore {
         self.defaults = defaults
         options = Self.loadOptions(from: defaults)
         TempFileJournal.removeStale(defaults: defaults)
+    }
+
+    private func rebuildTree() {
+        nodes = FileTreeBuilder.build(items: items, options: options)
+        itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: - 添加
@@ -254,12 +265,7 @@ final class ConversionStore {
     }
 
     func item(id: UUID) -> ConversionItem? {
-        items.first { $0.id == id }
-    }
-
-    /// 列表的树形结构（所选文件夹 → 子目录 → 文件）
-    var nodes: [FileNode] {
-        FileTreeBuilder.build(items: items, options: options)
+        itemsByID[id]
     }
 
     func node(id: UUID) -> FileNode? {
