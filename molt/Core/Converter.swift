@@ -278,7 +278,8 @@ enum Converter {
                 try? fm.removeItem(at: tempOut)
                 try fm.moveItem(at: tempRaw, to: tempOut)
                 if let cover {
-                    try? cover.write(to: dir.appendingPathComponent("\(stem).jpg"))
+                    let ext = cover.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
+                    try? cover.write(to: dir.appendingPathComponent("\(stem).\(ext)"))
                 }
             }
         } else {

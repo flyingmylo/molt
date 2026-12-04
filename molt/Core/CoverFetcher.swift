@@ -12,6 +12,7 @@ enum CoverFetcher {
         case httpStatus(Int)
         case notImage
         case tooLarge(Int)
+        case timedOut
 
         var errorDescription: String? {
             switch self {
@@ -19,25 +20,35 @@ enum CoverFetcher {
             case .httpStatus(let code): return "服务器返回 HTTP \(code)"
             case .notImage: return "返回内容不是 JPEG / PNG 图片"
             case .tooLarge(let bytes): return "图片过大（\(bytes / 1024) KB）"
+            case .timedOut: return "连接超时"
             }
         }
     }
 
+    /// 专用会话：不带 cookie、不写缓存；除每个请求的空闲超时外，还限制整个传输的
+    /// 最长时长，避免慢速服务器把一次转换拖住几分钟（URLSession.shared 对资源总时长
+    /// 默认是 7 天）。
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout * 2
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.httpAdditionalHeaders = ["User-Agent": "molt/1.0"]
+        return URLSession(configuration: config)
+    }()
+
     /// 异步版本，App 在转换前 await 调用。
     static func fetch(_ url: URL, timeout: TimeInterval = CoverFetcher.timeout) async throws -> Data {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = timeout
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request(url, timeout: timeout))
         return try validate(data, response)
     }
 
     /// 同步版本，命令行工具用；会阻塞当前线程，不要在主线程调用。
     static func fetchSync(_ url: URL, timeout: TimeInterval = CoverFetcher.timeout) throws -> Data {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = timeout
         let done = DispatchSemaphore(value: 0)
         var result: Result<Data, Error> = .failure(FetchError.empty)
-        let task = URLSession.shared.dataTask(with: request) { data, response, error in
+        let task = session.dataTask(with: request(url, timeout: timeout)) { data, response, error in
             defer { done.signal() }
             if let error {
                 result = .failure(error)
@@ -49,13 +60,19 @@ enum CoverFetcher {
         // 请求自身有超时，这里只是兜底防止 URLSession 永远不回调
         if done.wait(timeout: .now() + timeout + 5) == .timedOut {
             task.cancel()
-            throw FetchError.empty
+            throw FetchError.timedOut
         }
         return try result.get()
     }
 
     static func isImage(_ data: Data) -> Bool {
         data.starts(with: [0xFF, 0xD8, 0xFF]) || data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+    }
+
+    private static func request(_ url: URL, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        return request
     }
 
     private static func validate(_ data: Data, _ response: URLResponse?) throws -> Data {

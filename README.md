@@ -124,5 +124,5 @@ Scripts/
 - 只处理 `.ncm`（网易云客户端下载格式）；QQ 音乐的 `.qmc*`、`.mflac` 等不支持。
 - 内部音频为 FLAC 或 MP3 时可写标签；其他格式（极少见）会原样解密输出，不加标签。
 - 需要 macOS 14 或更高版本（唯一用到的新 API 是 Swift 的 `@Observable` / Observation 框架；要支持 macOS 13 得换回 `ObservableObject`）。Apple Silicon 与 Intel（含 Rosetta）都可用。
-- 自行分发给他人的话需要 Developer ID 签名并公证，否则对方要在「隐私与安全性」里放行；自己本机使用没有这个问题。
-- 远程封面依赖网易服务器（`albumPic` 地址可能失效，返回 404 时只提示、不中断）；参考实现 ncmdump-go 的做法，未做本地缓存。
+- 自行分发给他人的话需要 Developer ID 签名并公证，否则对方要在「隐私与安全性」里放行；自己本机使用没有这个问题。若将来开启 App Sandbox 分发，还需添加 `com.apple.security.network.client` 权限，远程封面才能联网。
+- 远程封面依赖网易服务器（`albumPic` 地址可能失效，返回 404 时只提示、不中断）；参考实现 ncmdump-go 的做法，未做本地缓存。请求走独立的临时会话（不带 cookie、不写缓存），单个请求空闲超时 15 秒、总时长上限 30 秒。

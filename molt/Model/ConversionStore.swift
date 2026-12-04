@@ -140,10 +140,16 @@ final class ConversionStore {
             item.overwriteOnce = false
         }
 
-        // NCM 没有内嵌封面时，按元数据里的地址联网下载；失败不影响转换
+        // NCM 没有内嵌封面时，按元数据里的地址联网下载；失败不影响转换。
+        // 输出文件已存在且不覆盖时，这次只会得到「已跳过」，不必浪费流量去下载。
         var remoteCover: Data? = nil
         var coverWarning: String? = nil
-        if opts.embedTags, opts.remoteCover, item.coverLength == 0, let pic = item.info?.albumPicURL {
+        let willSkip: Bool = {
+            guard !opts.overwrite, let format = item.format else { return false }
+            let out = Converter.outputURL(for: url, format: format, root: root, options: opts)
+            return FileManager.default.fileExists(atPath: out.path)
+        }()
+        if opts.embedTags, opts.remoteCover, !willSkip, item.coverLength == 0, let pic = item.info?.albumPicURL {
             item.phaseText = "正在下载封面…"
             do {
                 remoteCover = try await CoverFetcher.fetch(pic)
