@@ -223,6 +223,14 @@ enum Converter {
         return parts.joined(separator: "/")
     }
 
+    /// 文件夹节点显示用的输出目录，如 "molt/batch2/OST/"（relative 是所选文件夹内的子路径）
+    static func displayDirectory(relative: String, root: URL?, options: ConversionOptions) -> String {
+        var parts = [options.resolvedOutputFolder.lastPathComponent]
+        if let group = groupFolderName(for: root, options: options) { parts.append(group) }
+        parts += relative.split(separator: "/").map(String.init)
+        return parts.joined(separator: "/") + "/"
+    }
+
     /// - Parameter remoteCover: 调用方在 NCM 没有内嵌封面时下载好的封面（见 CoverFetcher），仅当 NCM 无封面时使用
     static func convert(url source: URL, root: URL? = nil, options: ConversionOptions, remoteCover: Data? = nil,
                         progress: @escaping (Double) -> Void) throws -> ConversionOutcome {

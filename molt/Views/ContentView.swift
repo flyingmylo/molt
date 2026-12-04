@@ -24,14 +24,19 @@ struct ContentView: View {
         }
         .navigationTitle("")   // 标题栏不显示应用名
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+            // 每个按钮单独一个 ToolbarItem：各自有独立的背景，不合并成一块
+            ToolbarItem(placement: .primaryAction) {
                 Button { store.addFilesViaPanel() } label: { Label("添加文件", systemImage: "doc.badge.plus") }
                     .labelStyle(.titleAndIcon)   // 图标下方显示文字
                     .help("添加 NCM 文件（⌘O）")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button { store.addFolderViaPanel() } label: { Label("添加文件夹", systemImage: "folder.badge.plus") }
                     .labelStyle(.titleAndIcon)
                     .help("添加文件夹（⇧⌘O）")
-                Button { store.remove(ids: selection); selection.removeAll() } label: { Label("移除所选", systemImage: "minus") }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { store.remove(selection: selection); selection.removeAll() } label: { Label("移除所选", systemImage: "minus") }
                     .labelStyle(.titleAndIcon)
                     .disabled(selection.isEmpty)
                     .help("从列表移除（不会删除文件）")
@@ -41,28 +46,13 @@ struct ContentView: View {
 
     // MARK: - 列表 / 空状态
 
+    /// 按文件夹树形显示：所选的顶层文件夹 → 子目录 → 文件；单个添加的文件直接在顶层
     private var list: some View {
-        List(store.items, selection: $selection) { item in
-            ItemRow(item: item)
-                .tag(item.id)
-                .contextMenu {
-                    Button("在 Finder 中显示源文件") { store.revealSource(item) }
-                    if item.outputURL != nil {
-                        Button("在 Finder 中显示输出文件") { store.revealOutput(item) }
-                    }
-                    if case .failed = item.state {
-                        Button("重试") { store.retry(item) }
-                    }
-                    if item.state == .done || item.isSkipped {
-                        // 之前生成的同名输出还在，所以必须覆盖，否则只会再次「已跳过」
-                        Button("重新转换（覆盖同名文件）") { store.retry(item, overwriting: true) }
-                    }
-                    Divider()
-                    Button("从列表移除") { store.remove(ids: [item.id]) }
-                }
+        List(store.nodes, children: \.children, selection: $selection) { node in
+            NodeRow(node: node)
         }
         .onDeleteCommand {
-            store.remove(ids: selection)
+            store.remove(selection: selection)
             selection.removeAll()
         }
     }

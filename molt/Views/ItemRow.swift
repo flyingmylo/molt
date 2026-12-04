@@ -37,6 +37,21 @@ struct ItemRow: View {
             }
         }
         .padding(.vertical, 2)
+        .contextMenu {
+            Button("在 Finder 中显示源文件") { store.revealSource(item) }
+            if item.outputURL != nil {
+                Button("在 Finder 中显示输出文件") { store.revealOutput(item) }
+            }
+            if case .failed = item.state {
+                Button("重试") { store.retry(item) }
+            }
+            if item.state == .done || item.isSkipped {
+                // 之前生成的同名输出还在，所以必须覆盖，否则只会再次「已跳过」
+                Button("重新转换（覆盖同名文件）") { store.retry(item, overwriting: true) }
+            }
+            Divider()
+            Button("从列表移除") { store.remove(ids: [item.id]) }
+        }
     }
 
     @ViewBuilder

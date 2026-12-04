@@ -240,6 +240,39 @@ final class ConversionStore {
         items.removeAll { ids.contains($0.id) && $0.state != .converting }
     }
 
+    /// 移除所选节点：选中的文件夹会连同其下所有文件一起移除
+    func remove(selection: Set<UUID>) {
+        var ids = Set<UUID>()
+        for id in selection {
+            if let node = node(id: id) {
+                ids.formUnion(node.itemIDs)
+            } else {
+                ids.insert(id)
+            }
+        }
+        remove(ids: ids)
+    }
+
+    func item(id: UUID) -> ConversionItem? {
+        items.first { $0.id == id }
+    }
+
+    /// 列表的树形结构（所选文件夹 → 子目录 → 文件）
+    var nodes: [FileNode] {
+        FileTreeBuilder.build(items: items, options: options)
+    }
+
+    func node(id: UUID) -> FileNode? {
+        func find(_ nodes: [FileNode]) -> FileNode? {
+            for n in nodes {
+                if n.id == id { return n }
+                if let found = find(n.children ?? []) { return found }
+            }
+            return nil
+        }
+        return find(nodes)
+    }
+
     func clearFinished() {
         items.removeAll { $0.isFinished }
     }
