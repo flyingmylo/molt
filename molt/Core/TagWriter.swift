@@ -74,6 +74,8 @@ enum TagWriter {
 
         var out = Data("fLaC".utf8)
         for (i, block) in blocks.enumerated() {
+            // 块长度只有 24 位；NCMReader 允许的封面（64 MiB）比它能装下的（16 MiB）大，不能让长度被截断
+            guard block.data.count <= 0xFFFFFF else { throw TagError.tooLarge }
             out.append(block.type | (i == blocks.count - 1 ? 0x80 : 0x00))
             out.append(UInt8(block.data.count >> 16 & 0xFF))
             out.append(UInt8(block.data.count >> 8 & 0xFF))

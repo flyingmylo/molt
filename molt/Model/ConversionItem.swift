@@ -28,6 +28,8 @@ final class ConversionItem: Identifiable {
     /// 列表里显示的输出路径（相对 root 或输出文件夹），由 store 在完成后填写
     var outputDisplay: String?
     var note: String?
+    /// 下一次转换时忽略「覆盖同名文件」设置强制覆盖（重新转换用），用完即清
+    var overwriteOnce = false
 
     init(url: URL, root: URL? = nil) {
         self.url = url

@@ -96,13 +96,13 @@ enum TempFileJournal {
 enum ConversionError: LocalizedError {
     case outputExists(URL)
     case verificationFailed(String)
-    case writeFailed(URL)
+    case writeFailed(URL, String)
 
     var errorDescription: String? {
         switch self {
         case .outputExists(let url): return "已存在同名文件：\(url.lastPathComponent)"
         case .verificationFailed(let why): return "输出校验失败：\(why)"
-        case .writeFailed(let url): return "无法写入：\(url.path)"
+        case .writeFailed(let url, let reason): return "无法写入：\(url.path)（\(reason)）"
         }
     }
 }
@@ -174,18 +174,33 @@ enum Converter {
         return relative.split(separator: "/").reduce(base) { $0.appendingPathComponent(String($1)) }
     }
 
+    /// 批量子文件夹名拆成合法的路径分量（忽略空值、`.`、`..`，不会逃出 root）；为空 = 原地输出
+    private static func batchSubfolderParts(_ options: ConversionOptions) -> [String] {
+        options.batchSubfolder
+            .split(separator: "/")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
     /// 输出位置：
     /// - 指定了输出文件夹：`<输出文件夹>/<相对 root 的子路径>/<文件名>`（单个文件没有 root，直接放在文件夹下）
     /// - 未指定：批量添加（有 root）→ `<root>/<batchSubfolder>/<相对子路径>/<文件名>`；单个文件 → 源文件旁
     static func outputURL(for source: URL, format: AudioFormat, root: URL? = nil, options: ConversionOptions) -> URL {
         let name = source.deletingPathExtension().lastPathComponent + "." + format.fileExtension
-        let relative = relativeDirectory(of: source, from: root)
+        var relative = relativeDirectory(of: source, from: root)
         if let folder = options.outputFolder {
             return append(relative: relative, to: folder).appendingPathComponent(name)
         }
-        let sub = options.batchSubfolder.trimmingCharacters(in: .whitespaces)
-        if let root, !sub.isEmpty {
-            let base = root.appendingPathComponent(sub, isDirectory: true)
+        let subParts = batchSubfolderParts(options)
+        if let root, !subParts.isEmpty {
+            let base = subParts.reduce(root) { $0.appendingPathComponent($1, isDirectory: true) }
+            // 之前批量转换的结果就放在 <root>/<sub>/ 里；再次添加整个 root 时，这些文件的输出位置保持不变，
+            // 否则会变成 已转换/已转换/…
+            if let rel = relative {
+                let sub = subParts.joined(separator: "/")
+                if rel == sub { relative = "" }
+                else if rel.hasPrefix(sub + "/") { relative = String(rel.dropFirst(sub.count + 1)) }
+            }
             return append(relative: relative, to: base).appendingPathComponent(name)
         }
         return source.deletingPathExtension().appendingPathExtension(format.fileExtension)
@@ -270,7 +285,7 @@ enum Converter {
                 try fm.moveItem(at: tempOut, to: out)
             }
         } catch {
-            throw ConversionError.writeFailed(out)
+            throw ConversionError.writeFailed(out, error.localizedDescription)
         }
         progress(1)
 

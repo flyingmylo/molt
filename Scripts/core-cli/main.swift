@@ -78,7 +78,7 @@ do {
             print("\nraw audio written: \(dst.path)")
             exit(0)
         }
-        var options = ConversionOptions(
+        let options = ConversionOptions(
             outputFolder: dst.deletingLastPathComponent(),
             overwrite: true,
             embedTags: !flags.contains("--no-tags"),
@@ -86,7 +86,6 @@ do {
             trashOriginal: false,
             autoStart: false
         )
-        options.overwrite = true
         let expected = Converter.outputURL(for: src, format: reader.detectedFormat, options: options)
         if expected.standardizedFileURL != dst.standardizedFileURL, fm.fileExists(atPath: expected.path) {
             try fm.removeItem(at: expected)

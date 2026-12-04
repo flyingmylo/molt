@@ -24,7 +24,7 @@ enum FLACParser {
         guard blockType == 0, blockLength == 34 else { return nil }
 
         // STREAMINFO 体从 head[8] 开始；前 10 字节是 min/max block size / frame size，
-        // 接着 8 字节大端packed 字段。
+        // 接着 8 字节大端打包字段。
         var v: UInt64 = 0
         for i in 18..<26 { v = v << 8 | UInt64(head[i]) }
         let sampleRate = Int(v >> 44)

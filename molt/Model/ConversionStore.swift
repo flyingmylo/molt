@@ -11,6 +11,8 @@ final class ConversionStore {
     var isRunning = false
     /// 用户点了「停止」：当前文件转完后不再取下一个
     private(set) var stopRequested = false
+    /// 用户停止过这一批：之后才探测完的条目不再自动触发转换，直到用户再次点「开始转换」或添加新文件
+    private var autoStartSuppressed = false
     var options: ConversionOptions {
         didSet { saveOptions() }
     }
@@ -27,6 +29,7 @@ final class ConversionStore {
     // MARK: - 添加
 
     func add(urls: [URL]) {
+        autoStartSuppressed = false
         Task {
             // 目录遍历可能很慢（比如拖进了整个主目录），放到后台
             let files = await Task.detached(priority: .userInitiated) {
@@ -48,7 +51,7 @@ final class ConversionStore {
         let new = fresh.map { ConversionItem(url: $0.url, root: $0.root) }
         items.append(contentsOf: new)
         for item in new { probe(item) }
-        if options.autoStart { start() }
+        autoStartIfNeeded()
     }
 
     /// 文件直接加入；文件夹递归搜索 .ncm（跳过隐藏项与 Package），并记下所添加的文件夹作为 root（决定输出位置）。
@@ -83,30 +86,45 @@ final class ConversionStore {
             case .failure(let error):
                 item.state = .failed(error.localizedDescription)
             }
-            if options.autoStart { start() }
+            autoStartIfNeeded()
         }
     }
 
     // MARK: - 转换
 
+    /// 用户主动开始（按钮 / 菜单 / 重试）。
     func start() {
+        autoStartSuppressed = false
+        startLoop()
+    }
+
+    private func autoStartIfNeeded() {
+        if options.autoStart, !autoStartSuppressed { startLoop() }
+    }
+
+    /// 串行地把所有「等待」的条目转完；已经在跑或用户已停止时不做事。
+    private func startLoop() {
         guard !isRunning else { return }
         stopRequested = false
         isRunning = true
         Task {
-            defer { isRunning = false }
+            defer {
+                isRunning = false
+                stopRequested = false
+            }
             while !stopRequested, let item = items.first(where: { $0.state == .pending }) {
                 await convert(item)
             }
         }
     }
 
-    /// 当前文件转完后停止；剩余条目保持「等待」。
+    /// 当前文件转完后停止；剩余条目保持「等待」，直到用户再次开始或添加新文件。
     func stop() {
         stopRequested = true
+        autoStartSuppressed = true
     }
 
-    private func convert(_ item: ConversionItem, options override: ConversionOptions? = nil) async {
+    private func convert(_ item: ConversionItem) async {
         item.state = .converting
         item.progress = 0
         item.note = nil
@@ -114,10 +132,14 @@ final class ConversionStore {
         item.outputDisplay = nil
         let url = item.url
         let root = item.root
-        let options = override ?? options
+        var opts = self.options
+        if item.overwriteOnce {
+            opts.overwrite = true
+            item.overwriteOnce = false
+        }
         let result = await Task.detached(priority: .userInitiated) { () -> Result<ConversionOutcome, Error> in
             Result {
-                try Converter.convert(url: url, root: root, options: options) { p in
+                try Converter.convert(url: url, root: root, options: opts) { p in
                     Task { @MainActor in
                         if item.state == .converting { item.progress = p }
                     }
@@ -127,7 +149,7 @@ final class ConversionStore {
         switch result {
         case .success(.done(let out, _, let warning)):
             item.outputURL = out
-            item.outputDisplay = Converter.displayPath(output: out, source: url, root: root, options: options)
+            item.outputDisplay = Converter.displayPath(output: out, source: url, root: root, options: opts)
             item.progress = 1
             item.state = .done
             item.note = warning
@@ -138,18 +160,14 @@ final class ConversionStore {
         }
     }
 
+    /// 重试失败项。overwriting = 重新转换已完成 / 已跳过的项：之前生成的同名输出还在，必须覆盖，否则只会再次「已跳过」。
+    /// 正在转换时直接排进当前批次。
     func retry(_ item: ConversionItem, overwriting: Bool = false) {
-        guard !isRunning else { return }
         item.state = .pending
         item.progress = 0
         item.note = nil
-        if overwriting {
-            var o = options
-            o.overwrite = true
-            Task { await convert(item, options: o) }
-        } else {
-            start()
-        }
+        item.overwriteOnce = overwriting
+        start()
     }
 
     // MARK: - 列表管理

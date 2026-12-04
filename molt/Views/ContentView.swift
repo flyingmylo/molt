@@ -52,7 +52,6 @@ struct ContentView: View {
                     if item.state == .done || item.isSkipped {
                         // 之前生成的同名输出还在，所以必须覆盖，否则只会再次「已跳过」
                         Button("重新转换（覆盖同名文件）") { store.retry(item, overwriting: true) }
-                            .disabled(store.isRunning)
                     }
                     Divider()
                     Button("从列表移除") { store.remove(ids: [item.id]) }

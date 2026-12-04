@@ -62,7 +62,6 @@ final class NCMReader {
     let detectedFormat: AudioFormat
     let properties: AudioProperties?
     let audioLength: UInt64
-    /// 元数据块存在但解密 / 解析失败（此时 info 为空壳）
     /// NCM 自带元数据且成功解析（否则 info 里的标题只是文件名）
     let hasMetadata: Bool
     /// NCM 带了元数据但解不出来

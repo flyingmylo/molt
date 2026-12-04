@@ -44,7 +44,7 @@ enum NCMCrypto {
         guard status == kCCSuccess else { throw CryptoError.ccFailure(status) }
         out.count = outLength
         if let pad = out.last, (1...16).contains(pad) {
-            out = out.prefix(out.count - Int(pad))
+            out.removeLast(Int(pad))
         }
         return out
     }
