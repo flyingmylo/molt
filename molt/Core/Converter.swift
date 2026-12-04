@@ -189,19 +189,23 @@ enum Converter {
         return relative.split(separator: "/").reduce(base) { $0.appendingPathComponent(String($1)) }
     }
 
-    /// 输出位置：`<输出文件夹>/<源文件相对 root 的子路径>/<文件名>`。
-    /// 输出文件夹默认是 `~/Music/molt`；通过文件夹添加的文件保留子目录结构（歌手/专辑/…），单个添加的文件直接放在文件夹下。
-    /// 以文件夹为单位添加时，结果放到以该文件夹命名的子文件夹下（如 选择「梁博」→ molt/梁博/…）；
-    /// 单个添加的文件（root == nil）直接放在输出文件夹下。卷根目录没有可用的名字，不分组。
-    static func groupFolderName(for root: URL?) -> String? {
+    /// 输出位置：`<输出文件夹>/<所选文件夹名>/<源文件相对所选文件夹的子路径>/<文件名>`。
+    /// 通过文件夹添加的文件归到与该文件夹同名的子文件夹并保留内部目录结构（如 选择「梁博」→ molt/梁博/专辑/x.flac）；
+    /// 单个添加的文件（root == nil）直接放在输出文件夹下。
+    /// 输出文件夹就是所选文件夹本身（或位于它内部）时不分组，结果直接落在源文件旁（如 两者都是 ~/Music/ncm → ~/Music/ncm/x.flac）。
+    /// 卷根目录没有可用的名字，也不分组。
+    static func groupFolderName(for root: URL?, options: ConversionOptions) -> String? {
         guard let root, root.pathComponents.count > 1 else { return nil }
+        let outPath = options.resolvedOutputFolder.resolvingSymlinksInPath().path
+        let rootPath = root.resolvingSymlinksInPath().path
+        if outPath == rootPath || outPath.hasPrefix(rootPath + "/") { return nil }
         return root.lastPathComponent
     }
 
     static func outputURL(for source: URL, format: AudioFormat, root: URL? = nil, options: ConversionOptions) -> URL {
         let name = source.deletingPathExtension().lastPathComponent + "." + format.fileExtension
         var base = options.resolvedOutputFolder
-        if let group = groupFolderName(for: root) {
+        if let group = groupFolderName(for: root, options: options) {
             base.appendPathComponent(group, isDirectory: true)
         }
         return append(relative: relativeDirectory(of: source, from: root), to: base)
@@ -212,7 +216,7 @@ enum Converter {
     static func displayPath(output: URL, source: URL, root: URL?, options: ConversionOptions) -> String {
         let rel = relativeDirectory(of: source, from: root) ?? ""
         var parts = [options.resolvedOutputFolder.lastPathComponent]
-        if let group = groupFolderName(for: root) { parts.append(group) }
+        if let group = groupFolderName(for: root, options: options) { parts.append(group) }
         parts += rel.split(separator: "/").map(String.init)
         parts.append(output.lastPathComponent)
         return parts.joined(separator: "/")
@@ -292,14 +296,14 @@ enum Converter {
         }
         progress(1)
 
-        var warning: String? = nil
-        if let e = tagError { warning = "标签写入失败（\(e.localizedDescription)），已输出未加标签的音频和独立封面文件" }
-        else if reader.metadataFailed, wantsTags { warning = "元数据解析失败，标题使用了文件名" }
+        var warnings: [String] = []
+        if let e = tagError { warnings.append("标签写入失败（\(e.localizedDescription)），已输出未加标签的音频和独立封面文件") }
+        else if reader.metadataFailed, wantsTags { warnings.append("元数据解析失败，标题使用了文件名") }
         if options.trashOriginal {
             do { try fm.trashItem(at: source, resultingItemURL: nil) }
-            catch { if warning == nil { warning = "输出成功，但原文件未能移到废纸篓（可手动删除）" } }
+            catch { warnings.append("原文件未能移到废纸篓（可手动删除）") }
         }
-        return .done(output: out, tagsEmbedded: tagsEmbedded, warning: warning)
+        return .done(output: out, tagsEmbedded: tagsEmbedded, warning: warnings.isEmpty ? nil : warnings.joined(separator: "；"))
     }
 
     private static func verify(_ url: URL, format: AudioFormat, deep: Bool) throws {

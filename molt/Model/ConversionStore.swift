@@ -40,11 +40,12 @@ final class ConversionStore {
     }
 
     private func appendAndProbe(_ files: [(url: URL, root: URL?)]) {
-        let existing = Set(items.map { $0.url.standardizedFileURL.path })
+        // 同一文件通过不同文件夹添加时输出位置不同，算作不同的任务；同一文件 + 同一文件夹才是重复
+        let existing = Set(items.map { Self.dedupeKey($0.url, $0.root) })
         var seen: Set<String> = []
         let fresh = files
             .map { (url: $0.url.standardizedFileURL, root: $0.root?.standardizedFileURL) }
-            .filter { !existing.contains($0.url.path) && seen.insert($0.url.path).inserted }
+            .filter { !existing.contains(Self.dedupeKey($0.url, $0.root)) && seen.insert(Self.dedupeKey($0.url, $0.root)).inserted }
             // 按完整路径排序：同一文件夹的文件在列表里挨在一起
             .sorted { $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending }
         guard !fresh.isEmpty else { return }
@@ -54,13 +55,18 @@ final class ConversionStore {
         autoStartIfNeeded()
     }
 
+    private static func dedupeKey(_ url: URL, _ root: URL?) -> String {
+        url.path + "\u{1}" + (root?.path ?? "")
+    }
+
     /// 文件直接加入；文件夹递归搜索 .ncm（跳过隐藏项与 Package），并记下所添加的文件夹作为 root（决定输出位置）。
     nonisolated static func expand(_ url: URL) -> [(url: URL, root: URL?)] {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return [] }
         if isDir.boolValue {
-            guard !url.lastPathComponent.hasPrefix("."), url.pathExtension.lowercased() != "app",
+            let isPackage = (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage ?? false
+            guard !url.lastPathComponent.hasPrefix("."), !isPackage,
                   let e = fm.enumerator(at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
             else { return [] }
             var out: [(url: URL, root: URL?)] = []

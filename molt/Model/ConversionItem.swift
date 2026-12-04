@@ -29,7 +29,7 @@ final class ConversionItem: Identifiable {
     /// 转换过程中的阶段性说明（如「正在下载封面…」），显示在第二行
     var phaseText: String?
     var outputURL: URL?
-    /// 列表里显示的输出路径（相对 root 或输出文件夹），由 store 在完成后填写
+    /// 列表里显示的输出路径（输出文件夹名/所选文件夹名/子路径/文件名），由 store 在完成后填写
     var outputDisplay: String?
     var note: String?
     /// 下一次转换时忽略「覆盖同名文件」设置强制覆盖（重新转换用），用完即清
