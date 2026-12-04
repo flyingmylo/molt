@@ -3,10 +3,15 @@ import AVFoundation
 
 /// 转换设置（持久化到 UserDefaults）。
 struct ConversionOptions: Codable, Equatable, Sendable {
-    /// nil = 与源文件同目录（批量添加时见 batchSubfolder）
+    /// 默认输出文件夹：用户音乐目录下的 molt（访达里的「音乐 › molt」），首次转换时创建
+    static let defaultOutputFolder: URL = {
+        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music", isDirectory: true)
+        return music.appendingPathComponent("molt", isDirectory: true)
+    }()
+
+    /// nil = 默认的 `~/Music/molt`
     var outputFolder: URL?
-    /// 通过文件夹批量添加时，结果集中放到该文件夹下这个子目录并保留目录结构；留空 = 原地输出
-    var batchSubfolder = "已转换"
     var overwrite = false
     var embedTags = true
     var deepVerify = true
@@ -15,10 +20,12 @@ struct ConversionOptions: Codable, Equatable, Sendable {
     /// NCM 内没有封面时，按元数据里的地址联网下载封面
     var remoteCover = false
 
-    init(outputFolder: URL? = nil, batchSubfolder: String = "已转换", overwrite: Bool = false, embedTags: Bool = true,
+    /// 实际使用的输出文件夹
+    var resolvedOutputFolder: URL { outputFolder ?? Self.defaultOutputFolder }
+
+    init(outputFolder: URL? = nil, overwrite: Bool = false, embedTags: Bool = true,
          deepVerify: Bool = true, trashOriginal: Bool = false, autoStart: Bool = true, remoteCover: Bool = false) {
         self.outputFolder = outputFolder
-        self.batchSubfolder = batchSubfolder
         self.overwrite = overwrite
         self.embedTags = embedTags
         self.deepVerify = deepVerify
@@ -28,12 +35,11 @@ struct ConversionOptions: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case outputFolder, batchSubfolder, overwrite, embedTags, deepVerify, trashOriginal, autoStart, remoteCover
+        case outputFolder, overwrite, embedTags, deepVerify, trashOriginal, autoStart, remoteCover
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        batchSubfolder = try c.decodeIfPresent(String.self, forKey: .batchSubfolder) ?? "已转换"
         overwrite = try c.decodeIfPresent(Bool.self, forKey: .overwrite) ?? false
         embedTags = try c.decodeIfPresent(Bool.self, forKey: .embedTags) ?? true
         deepVerify = try c.decodeIfPresent(Bool.self, forKey: .deepVerify) ?? true
@@ -50,7 +56,6 @@ struct ConversionOptions: Codable, Equatable, Sendable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(outputFolder?.path ?? "", forKey: .outputFolder)
-        try c.encode(batchSubfolder, forKey: .batchSubfolder)
         try c.encode(overwrite, forKey: .overwrite)
         try c.encode(embedTags, forKey: .embedTags)
         try c.encode(deepVerify, forKey: .deepVerify)
@@ -184,49 +189,19 @@ enum Converter {
         return relative.split(separator: "/").reduce(base) { $0.appendingPathComponent(String($1)) }
     }
 
-    /// 批量子文件夹名拆成合法的路径分量（忽略空值、`.`、`..`，不会逃出 root）；为空 = 原地输出
-    private static func batchSubfolderParts(_ options: ConversionOptions) -> [String] {
-        options.batchSubfolder
-            .split(separator: "/")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
-    }
-
-    /// 输出位置：
-    /// - 指定了输出文件夹：`<输出文件夹>/<相对 root 的子路径>/<文件名>`（单个文件没有 root，直接放在文件夹下）
-    /// - 未指定：批量添加（有 root）→ `<root>/<batchSubfolder>/<相对子路径>/<文件名>`；单个文件 → 源文件旁
+    /// 输出位置：`<输出文件夹>/<源文件相对 root 的子路径>/<文件名>`。
+    /// 输出文件夹默认是 `~/Music/molt`；通过文件夹添加的文件保留子目录结构（歌手/专辑/…），单个添加的文件直接放在文件夹下。
     static func outputURL(for source: URL, format: AudioFormat, root: URL? = nil, options: ConversionOptions) -> URL {
         let name = source.deletingPathExtension().lastPathComponent + "." + format.fileExtension
-        var relative = relativeDirectory(of: source, from: root)
-        if let folder = options.outputFolder {
-            return append(relative: relative, to: folder).appendingPathComponent(name)
-        }
-        let subParts = batchSubfolderParts(options)
-        if let root, !subParts.isEmpty {
-            let base = subParts.reduce(root) { $0.appendingPathComponent($1, isDirectory: true) }
-            // 之前批量转换的结果就放在 <root>/<sub>/ 里；再次添加整个 root 时，这些文件的输出位置保持不变，
-            // 否则会变成 已转换/已转换/…
-            if let rel = relative {
-                let sub = subParts.joined(separator: "/")
-                if rel == sub { relative = "" }
-                else if rel.hasPrefix(sub + "/") { relative = String(rel.dropFirst(sub.count + 1)) }
-            }
-            return append(relative: relative, to: base).appendingPathComponent(name)
-        }
-        return source.deletingPathExtension().appendingPathExtension(format.fileExtension)
+        return append(relative: relativeDirectory(of: source, from: root), to: options.resolvedOutputFolder)
+            .appendingPathComponent(name)
     }
 
-    /// 列表里显示用的输出路径：尽量相对（相对 root 或输出文件夹），否则只显示文件名。
+    /// 列表里显示用的输出路径：`<输出文件夹名>/<子路径>/<文件名>`，如 "molt/歌手/专辑/x.flac"。
     static func displayPath(output: URL, source: URL, root: URL?, options: ConversionOptions) -> String {
-        if let folder = options.outputFolder {
-            let rel = relativeDirectory(of: source, from: root) ?? ""
-            let parts = ([folder.lastPathComponent] + rel.split(separator: "/").map(String.init) + [output.lastPathComponent])
-            return parts.joined(separator: "/")
-        }
-        if let root, let rel = relativeDirectory(of: output, from: root) {
-            return ([rel] + [output.lastPathComponent]).filter { !$0.isEmpty }.joined(separator: "/")
-        }
-        return output.lastPathComponent
+        let rel = relativeDirectory(of: source, from: root) ?? ""
+        let parts = [options.resolvedOutputFolder.lastPathComponent] + rel.split(separator: "/").map(String.init) + [output.lastPathComponent]
+        return parts.joined(separator: "/")
     }
 
     /// - Parameter remoteCover: 调用方在 NCM 没有内嵌封面时下载好的封面（见 CoverFetcher），仅当 NCM 无封面时使用

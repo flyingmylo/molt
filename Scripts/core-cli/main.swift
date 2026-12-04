@@ -20,7 +20,7 @@ func usage() -> Never {
       ncmcli cover <file.ncm> <out.jpg>
       ncmcli convert --raw <file.ncm> <out.flac|mp3>
       ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--remote-cover] <file.ncm> <output-file>
-      ncmcli batch [--dry] [--overwrite] [--out-dir=<dir>] [--sub=<name>] <folder>
+      ncmcli batch [--dry] [--overwrite] [--out-dir=<dir>] <folder|file>...   # 模拟 App 的输出布局（默认 ~/Music/molt）
     """)
     exit(2)
 }
@@ -118,20 +118,17 @@ do {
         }
 
     case "batch":
-        // batch [--dry] [--overwrite] [--out-dir=<dir>] [--sub=<name>] <root>：模拟 App 里「添加文件夹」的输出布局
-        guard positional.count == 2 else { usage() }
-        let root = fileURL(positional[1])
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else { usage() }
+        // batch [--dry] [--overwrite] [--out-dir=<dir>] <folder|file>...：模拟 App 里「添加文件夹 / 添加文件」的输出布局
+        guard positional.count >= 2 else { usage() }
         func flagValue(_ key: String) -> String? {
             guard let f = flags.first(where: { $0.hasPrefix(key + "=") }) else { return nil }
             return String(f.dropFirst(key.count + 1))
         }
         let bopts = ConversionOptions(outputFolder: flagValue("--out-dir").map { URL(filePath: $0, directoryHint: .isDirectory) },
-                                      batchSubfolder: flagValue("--sub") ?? "已转换",
                                       overwrite: flags.contains("--overwrite"), embedTags: true, deepVerify: false,
                                       trashOriginal: false, autoStart: false)
-        let files = ConversionStore.expand(root).sorted { $0.url.path < $1.url.path }
+        print("output folder: \(bopts.resolvedOutputFolder.path)")
+        let files = positional.dropFirst().map(fileURL).flatMap { ConversionStore.expand($0) }.sorted { $0.url.path < $1.url.path }
         for f in files {
             let r = try NCMReader(url: f.url)
             let out = Converter.outputURL(for: f.url, format: r.detectedFormat, root: f.root, options: bopts)

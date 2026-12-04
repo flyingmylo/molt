@@ -18,35 +18,23 @@ struct SettingsView: View {
                         }
                     }
                 ))
-                if let folder = store.options.outputFolder {
-                    HStack {
-                        Text(folder.path)
-                            .font(.callout.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                        Spacer()
+                HStack {
+                    Text((store.options.outputFolder ?? ConversionOptions.defaultOutputFolder).path)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Spacer()
+                    if store.options.outputFolder != nil {
                         Button("更改…") { store.chooseOutputFolder() }
                     }
-                    .padding(.leading, 20)
-                    Text("添加文件夹时按原有的子目录结构分类放入；单个添加的文件直接放在该文件夹下。")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 20)
-                } else {
-                    HStack {
-                        Text("添加文件夹时，结果集中放到该文件夹的子目录：")
-                        TextField("已转换", text: $store.options.batchSubfolder)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 120)
-                    }
-                    .padding(.leading, 20)
-                    Text("保留子目录结构（如 已转换/歌手/专辑/xxx.flac），原 .ncm 不动。留空则输出到每个 .ncm 旁；单个添加的文件始终输出在源文件旁。")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 20)
                 }
+                .padding(.leading, 20)
+                Text("转换结果统一放到这个文件夹（默认是访达「音乐」下的 molt）。添加文件夹时保留子目录结构（如 歌手/专辑/x.flac），单个添加的文件直接放在文件夹下；原 .ncm 不动。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 20)
                 Toggle("覆盖已存在的同名文件", isOn: $store.options.overwrite)
                 Toggle("成功后把 .ncm 原文件移到废纸篓", isOn: $store.options.trashOriginal)
             }
