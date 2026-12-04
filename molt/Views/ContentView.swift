@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(ConversionStore.self) private var store
     @State private var selection: Set<UUID> = []
+    @State private var collapsed: Set<UUID> = []   // 已折叠的文件夹
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -46,14 +47,47 @@ struct ContentView: View {
 
     // MARK: - 列表 / 空状态
 
-    /// 按文件夹树形显示：所选的顶层文件夹 → 子目录 → 文件；单个添加的文件直接在顶层
+    /// 树形列表（不用 List 自带的大纲三角形，文件夹行以文件夹图标开头，点图标展开 / 折叠）：
+    /// 所选的顶层文件夹 → 子目录 → 文件；单个添加的文件直接在顶层
     private var list: some View {
-        List(store.nodes, children: \.children, selection: $selection) { node in
-            NodeRow(node: node)
+        List(selection: $selection) {
+            ForEach(visibleRows) { row in
+                NodeRow(node: row.node, depth: row.depth,
+                        isCollapsed: collapsed.contains(row.node.id),
+                        onToggle: { toggleCollapse(row.node.id) })
+                    .tag(row.node.id)
+            }
         }
         .onDeleteCommand {
             store.remove(selection: selection)
             selection.removeAll()
+        }
+    }
+
+    private struct Row: Identifiable {
+        let node: FileNode
+        let depth: Int
+        var id: UUID { node.id }
+    }
+
+    /// 按展开状态把树拍平成行
+    private var visibleRows: [Row] {
+        var rows: [Row] = []
+        func walk(_ nodes: [FileNode], _ depth: Int) {
+            for node in nodes {
+                rows.append(Row(node: node, depth: depth))
+                if let children = node.children, !collapsed.contains(node.id) {
+                    walk(children, depth + 1)
+                }
+            }
+        }
+        walk(store.nodes, 0)
+        return rows
+    }
+
+    private func toggleCollapse(_ id: UUID) {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
         }
     }
 

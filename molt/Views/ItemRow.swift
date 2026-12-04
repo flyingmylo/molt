@@ -3,9 +3,13 @@ import SwiftUI
 struct ItemRow: View {
     @Environment(ConversionStore.self) private var store
     let item: ConversionItem
+    var leadingIndent: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 10) {
+            if leadingIndent > 0 {
+                Spacer().frame(width: leadingIndent)
+            }
             statusIcon
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {

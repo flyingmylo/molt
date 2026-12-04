@@ -1,19 +1,34 @@
 import SwiftUI
 import AppKit
 
-/// 列表中的一行：文件夹节点（带展开箭头，由 List(children:) 提供）或文件节点（ItemRow）
+/// 列表中的一行：文件夹（以文件夹图标开头，点图标展开 / 折叠）或文件（ItemRow）。
+/// depth 是所在层级，每层缩进 16pt，文件行的状态图标与同级文件夹图标对齐。
 struct NodeRow: View {
     @Environment(ConversionStore.self) private var store
     let node: FileNode
+    let depth: Int
+    let isCollapsed: Bool
+    let onToggle: () -> Void
+
+    static let indentPerLevel: CGFloat = 16
 
     var body: some View {
         switch node.kind {
         case .file(let itemID):
             if let item = store.item(id: itemID) {
-                ItemRow(item: item)
+                ItemRow(item: item, leadingIndent: CGFloat(depth) * Self.indentPerLevel)
             }
         case .folder(let name, let url, let itemCount, _, let outputDisplay):
             HStack(spacing: 8) {
+                Spacer().frame(width: CGFloat(depth) * Self.indentPerLevel)
+                Button(action: onToggle) {
+                    Image(systemName: isCollapsed ? "folder" : "folder.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.blue)
+                        .frame(width: 20)
+                }
+                .buttonStyle(.plain)
+                .help(isCollapsed ? "展开文件夹" : "折叠文件夹")
                 Text(name)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
@@ -33,6 +48,7 @@ struct NodeRow: View {
                 }
             }
             .padding(.vertical, 2)
+            .contentShape(Rectangle())
             .contextMenu {
                 Button("在 Finder 中显示文件夹") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 Divider()
