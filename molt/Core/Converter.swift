@@ -131,7 +131,9 @@ enum AudioVerifier {
             if n == 0 { break }
             total += n
         }
-        if file.length > 0, total != Int(file.length) {
+        // 帧数不完全相等时放一点余量：不同 macOS 版本对 MP3（尤其没有 Xing 头的 VBR）声明的帧数可能是估算值，
+        // 而截断 / 解密错误造成的差异远大于此
+        if file.length > 0, abs(total - Int(file.length)) > max(4096, Int(file.length) / 100) {
             throw ConversionError.verificationFailed("解码得到 \(total) 帧，文件头声明 \(file.length) 帧")
         }
         return total

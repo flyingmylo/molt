@@ -52,7 +52,7 @@ Scripts/build_app.sh             # 产物：build/molt.app（Release，ad-hoc �
 cp -R build/molt.app /Applications/
 ```
 
-脚本用 `swiftc` 直接编译 `molt/` 下的源码、组装 `.app`、生成图标并 ad-hoc 签名，约 15 秒。
+脚本用 `swiftc` 直接编译 `molt/` 下的源码、组装 `.app`、生成图标并 ad-hoc 签名，约 30 秒。产物是通用二进制（Apple Silicon + Intel），只构建本机架构可加 `TARGET=arm64-apple-macos14.0`。Xcode 的 Debug 构建只包含当前机器架构，Release 构建是通用二进制。
 
 ### 命令行 / 回归测试工具
 
@@ -120,5 +120,5 @@ Scripts/
 
 - 只处理 `.ncm`（网易云客户端下载格式）；QQ 音乐的 `.qmc*`、`.mflac` 等不支持。
 - 内部音频为 FLAC 或 MP3 时可写标签；其他格式（极少见）会原样解密输出，不加标签。
-- 需要 macOS 14 或更高版本。
+- 需要 macOS 14 或更高版本（唯一用到的新 API 是 Swift 的 `@Observable` / Observation 框架；要支持 macOS 13 得换回 `ObservableObject`）。Apple Silicon 与 Intel（含 Rosetta）都可用。
 - 自行分发给他人的话需要 Developer ID 签名并公证，否则对方要在「隐私与安全性」里放行；自己本机使用没有这个问题。

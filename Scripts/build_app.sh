@@ -1,14 +1,15 @@
 #!/bin/bash
 # 不依赖 Xcode 的命令行构建：用 Command Line Tools 的 swiftc 编译，手工组装 .app 并做 ad-hoc 签名。
 # 用法: Scripts/build_app.sh [输出目录]        默认 build/molt.app
-# 环境: CONFIG=Debug|Release（默认 Release）, DEVELOPER_DIR（默认指向 Command Line Tools）
+# 环境: CONFIG=Debug|Release（默认 Release）, DEVELOPER_DIR（默认指向 Command Line Tools）,
+#       TARGET（默认通用二进制 arm64 + x86_64；只构建本机架构可设 TARGET=arm64-apple-macos14.0）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${1:-$ROOT/build}"
 CONFIG="${CONFIG:-Release}"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Library/Developer/CommandLineTools}"
-TARGET="${TARGET:-$(uname -m)-apple-macos14.0}"
+TARGET="${TARGET:-arm64-apple-macos14.0 x86_64-apple-macos14.0}"
 SDK="$(xcrun --show-sdk-path --sdk macosx)"
 
 APP="$OUT_DIR/molt.app"
@@ -18,14 +19,24 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 OPT="-O"
 [ "$CONFIG" = "Debug" ] && OPT="-Onone"
 
-echo "▸ 编译 ($CONFIG, $TARGET)"
-xcrun swiftc $OPT -parse-as-library -swift-version 5 \
-  -target "$TARGET" -sdk "$SDK" -module-name Molt \
-  "$ROOT"/molt/Core/*.swift \
-  "$ROOT"/molt/Model/*.swift \
-  "$ROOT"/molt/Views/*.swift \
-  "$ROOT"/molt/App.swift \
-  -o "$APP/Contents/MacOS/molt"
+# swiftc 不支持一次编译多个 target，逐个编译后用 lipo 合并
+BIN="$APP/Contents/MacOS/molt"
+OBJDIR="$(mktemp -d)"
+OBJS=()
+for t in $TARGET; do
+  o="$OBJDIR/molt-${t%%-*}"
+  echo "▸ 编译 ($CONFIG, $t)"
+  xcrun swiftc $OPT -parse-as-library -swift-version 5 \
+    -target "$t" -sdk "$SDK" -module-name Molt \
+    "$ROOT"/molt/Core/*.swift \
+    "$ROOT"/molt/Model/*.swift \
+    "$ROOT"/molt/Views/*.swift \
+    "$ROOT"/molt/App.swift \
+    -o "$o"
+  OBJS+=("$o")
+done
+if [ "${#OBJS[@]}" -eq 1 ]; then mv "${OBJS[0]}" "$BIN"; else lipo -create "${OBJS[@]}" -output "$BIN"; fi
+rm -rf "$OBJDIR"
 
 echo "▸ Info.plist"
 sed -e 's/\$(EXECUTABLE_NAME)/molt/g' \
