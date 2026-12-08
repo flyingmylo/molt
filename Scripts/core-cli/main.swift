@@ -2,7 +2,7 @@
 //   ncmcli probe <file.ncm>
 //   ncmcli cover <file.ncm> <out.jpg>
 //   ncmcli convert --raw <file.ncm> <out.flac|mp3>
-//   ncmcli convert [--no-tags] [--no-verify] [--overwrite] <file.ncm> <output-file>
+//   ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--remote-cover] [--remote-track] <file.ncm> <output-file>
 import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -19,7 +19,7 @@ func usage() -> Never {
       ncmcli probe <file.ncm>
       ncmcli cover <file.ncm> <out.jpg>
       ncmcli convert --raw <file.ncm> <out.flac|mp3>
-      ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--remote-cover] <file.ncm> <output-file>
+      ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--remote-cover] [--remote-track] <file.ncm> <output-file>
       ncmcli batch [--dry] [--overwrite] [--out-dir=<dir>] <folder|file>...   # 模拟 App 的输出布局（默认 ~/Music/molt）
     """)
     exit(2)
@@ -36,6 +36,7 @@ func printProbe(_ url: URL) throws {
     print("artist: \(info.artistLine)")
     print("album: \(info.album)")
     print("bitrate: \(info.bitrate.map(String.init) ?? "-")  durationMS: \(info.durationMS.map(String.init) ?? "-")")
+    print("musicId: \(info.musicID.map(String.init) ?? "-")  albumId: \(info.albumID.map(String.init) ?? "-")")
     print("audioLength: \(reader.audioLength)  cover: \(reader.cover?.count ?? 0) bytes  metadataFailed: \(reader.metadataFailed)")
     if let p = reader.properties {
         print("streamInfo: \(p.sampleRate) Hz, \(p.channels) ch, \(p.bitsPerSample) bit, \(p.totalSamples) samples, \(p.duration ?? 0) s")
@@ -97,11 +98,22 @@ do {
                 print("cover: download FAILED from \(pic.absoluteString): \(error.localizedDescription)")
             }
         }
+        // 模拟 App 的「联网补全曲目序号」开关：按 albumId 查一次，按 musicId 取序号
+        var remoteTrack: TrackNumber? = nil
+        if flags.contains("--remote-track"), options.embedTags, let albumID = reader.info.albumID, let musicID = reader.info.musicID {
+            let t0 = Date()
+            do {
+                remoteTrack = try TrackFetcher.fetchSync(albumID: albumID)[musicID]
+                print("track: \(remoteTrack.map(String.init(describing:)) ?? "musicId \(musicID) not in album \(albumID)") in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+            } catch {
+                print("track: query FAILED for album \(albumID): \(error.localizedDescription)")
+            }
+        }
         let expected = Converter.outputURL(for: src, format: reader.detectedFormat, options: options)
         if expected.standardizedFileURL != dst.standardizedFileURL, fm.fileExists(atPath: expected.path) {
             try fm.removeItem(at: expected)
         }
-        let outcome = try Converter.convert(url: src, options: options, remoteCover: remoteCover, progress: progress)
+        let outcome = try Converter.convert(url: src, options: options, remoteCover: remoteCover, remoteTrack: remoteTrack, progress: progress)
         print("")
         switch outcome {
         case .done(let out, let tagsEmbedded, let warning):

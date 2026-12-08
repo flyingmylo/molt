@@ -48,6 +48,12 @@ struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 20)
+                Toggle("联网补全曲目序号", isOn: $store.options.remoteTrack)
+                    .disabled(!store.options.embedTags)
+                Text("NCM 元数据里没有曲目序号和碟号。开启后按专辑 ID 从网易云接口查询（同一专辑只查一次）并写入；查询失败不影响转换，结果行会提示原因。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 20)
                 Toggle("转换后完整解码校验（更慢，更稳）", isOn: $store.options.deepVerify)
             }
 

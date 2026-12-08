@@ -40,6 +40,7 @@ Scripts/build_app.sh --install     # 构建并安装到 /Applications/molt.app
 | 添加后自动开始转换 | 关 | 关：添加后先在列表里确认，点「开始转换」才开始 |
 | 写入标题 / 艺术家 / 专辑 / 封面 | 开 | 网易云的 FLAC 本身不带标签，不写入的话播放器里显示「未知标题」。只替换标题 / 艺术家 / 专辑 / 封面 / 注释，音频内部已有的其他标签（音轨号、风格等）保留；NCM 里没有封面时保留音频内部原有的封面 |
 | NCM 内无封面时联网下载封面 | 关 | 网易云 3.x 部分版本下载的 ncm 不再内嵌封面，只在元数据里留 `albumPic` 地址。开启后按该地址从网易服务器获取封面并写入：只接受 JPEG / PNG，最大 15 MB，单请求空闲超时 15 秒、总时长上限 30 秒，失败不影响转换，结果行会提示原因。关闭时不访问网络 |
+| 联网补全曲目序号 | 关 | NCM 元数据里没有曲目序号 / 碟号，网易云内部音频的标签也已清空。开启后用元数据里的 `albumId` 查询网易云专辑接口（匿名可用，同一专辑一批只查一次），按 `musicId` 匹配出序号并写入：FLAC 写 TRACKNUMBER / TRACKTOTAL / DISCNUMBER / DISCTOTAL，MP3 写 TRCK `n/m`、TPOS `d/nd`；有值时替换音频内部原有的对应字段，关闭或查询失败时保留原值。单请求空闲超时 15 秒，失败不影响转换，结果行会提示原因 |
 | 转换后完整解码校验 | 开 | 用 AVFoundation 完整解码一遍并核对帧数，约 1 秒/首 |
 
 容错：NCM 元数据解不出来（文件损坏）不影响音频，标题退回文件名并在列表里提示；NCM 既无元数据也无封面时不改动音频内部自带的标签。输出先写临时文件，校验通过后才改成目标名；强制退出留下的临时文件下次启动时自动清理；转换中退出会先确认。
@@ -84,6 +85,7 @@ build/ncmcli probe a.ncm                               # 元数据、格式、�
 build/ncmcli convert --raw a.ncm /tmp/a.flac            # 仅解密，不写标签
 build/ncmcli convert a.ncm /tmp/a-tagged.flac           # 完整流程（与 App 一致）
 build/ncmcli convert --remote-cover a.ncm /tmp/a.flac   # 对应设置里的「联网下载封面」
+build/ncmcli convert --remote-track a.ncm /tmp/a.mp3    # 对应设置里的「联网补全曲目序号」
 build/ncmcli batch --dry 音乐文件夹 文件.ncm              # 预览 App 的输出布局（文件或文件夹均可）
 build/ncmcli batch --out-dir=/tmp/out --overwrite 音乐文件夹
 CFFIXED_USER_HOME=/tmp/h build/ncmcli batch 音乐文件夹   # 把 home 指到别处测试，不碰真实的 ~/Music
@@ -104,8 +106,8 @@ NCM 容器布局（均为小端）：
 2. 用密钥生成 256 字节的 S-盒密钥流，对音频逐字节 XOR（网易云的"RC4"变体：密钥流固定、不滚动）。
 3. `meta_data` 逐字节 XOR `0x63` → 去掉 `163 key(Don't modify):` 前缀 → base64 → AES-128-ECB（modify key）解密 → 去掉 `music:` 前缀 → JSON（标题、艺术家、专辑、格式、码率、时长、封面地址…）。
 4. 按输出文件头（`fLaC` / `ID3` / `0xFF Ex`）判断真实格式，解密到临时文件：
-   - FLAC：重写元数据块，插入 `VORBIS_COMMENT`（TITLE / ARTIST / ALBUM / COMMENT）和 `PICTURE`（封面），音频帧原样复制。
-   - MP3：解析已有 ID3v2 标签，替换 TIT2 / TPE1 / TALB / APIC / COMM 帧，保留其他帧，音频原样复制。
+   - FLAC：重写元数据块，插入 `VORBIS_COMMENT`（TITLE / ARTIST / ALBUM / COMMENT，开启联网补全时再加曲目序号 / 碟号）和 `PICTURE`（封面），音频帧原样复制。
+   - MP3：解析已有 ID3v2 标签，替换 TIT2 / TPE1 / TALB / APIC / COMM 帧（开启联网补全时还有 TRCK / TPOS），保留其他帧，音频原样复制。
 5. 校验后改为目标文件名，清理临时文件；原 `.ncm` 默认保留。
 
 解密算法与 [taurusxin/ncmdump](https://github.com/taurusxin/ncmdump) 的实现逐字节对齐；回归基准是解密输出的 PCM MD5 与直接解码网易云内部音频一致。
@@ -122,6 +124,7 @@ molt/
     AudioInfo.swift         FLAC STREAMINFO 解析
     TagWriter.swift         FLAC / ID3v2 标签与封面写入
     CoverFetcher.swift      NCM 无封面时按元数据地址联网下载封面
+    TrackFetcher.swift      按专辑 ID 联网查询曲目序号 / 碟号
     Converter.swift         转换流程、选项、校验
   Model/
     ConversionItem.swift    单个任务的状态与展示信息
@@ -146,9 +149,9 @@ Scripts/
 - 只处理 `.ncm`（网易云客户端下载格式）；QQ 音乐的 `.qmc*`、`.mflac` 等不支持。
 - 只识别内部音频为 FLAC 或 MP3 的 NCM（网易云目前只提供这两种）；其他格式会报「无法识别解密后的音频格式」并停止，不会产出文件。
 - 需要 macOS 14+：唯一用到的新 API 是 Swift 的 `@Observable`，要支持 macOS 13 得换回 `ObservableObject`。
-- 远程封面依赖网易服务器：`albumPic` 地址可能失效（404 时只提示、不中断），没有本地缓存，同一专辑多首会各下载一次。
+- 远程封面与曲目序号都依赖网易服务器：`albumPic` 地址可能失效（404 时只提示、不中断），没有本地缓存，同一专辑多首会各下载一次；曲目序号接口（`api/v1/album/{id}`）查询失败同样只提示、不中断，一批内同一专辑只查一次。
 - 不同位置的同名文件夹（如两位歌手下各有一个「专辑1」）分别作为顶层文件夹添加时，会归到同一个子文件夹下，同名文件按「已跳过」处理。
-- 若将来开启 App Sandbox 分发，需添加 `com.apple.security.network.client` 权限，远程封面才能联网。
+- 若将来开启 App Sandbox 分发，需添加 `com.apple.security.network.client` 权限，远程封面和曲目序号查询才能联网。
 
 ## 许可证
 

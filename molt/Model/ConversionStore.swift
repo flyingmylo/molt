@@ -18,6 +18,12 @@ final class ConversionStore {
     private(set) var stopRequested = false
     /// 用户停止过这一批：之后才探测完的条目不再自动触发转换，直到用户再次点「开始转换」或添加新文件
     private var autoStartSuppressed = false
+    /// 联网补全曲目序号的查询结果：albumId → 专辑歌曲表或失败原因。每次开始转换时清空；同一专辑一批只查一次，失败也记住原因，避免反复超时
+    private enum TrackLookup {
+        case songs([Int: TrackNumber])
+        case failed(String)
+    }
+    private var trackCache: [Int: TrackLookup] = [:]
     var options: ConversionOptions {
         didSet {
             saveOptions()
@@ -142,6 +148,7 @@ final class ConversionStore {
     private func startLoop() {
         guard !isRunning else { return }
         stopRequested = false
+        trackCache = [:]
         isRunning = true
         Task {
             defer {
@@ -194,9 +201,30 @@ final class ConversionStore {
             item.phaseText = nil
         }
 
+        // NCM 元数据没有曲目序号，按 albumId 联网查（同一专辑只查一次）；失败不影响转换。
+        var remoteTrack: TrackNumber? = nil
+        var trackWarning: String? = nil
+        if opts.embedTags, opts.remoteTrack, !willSkip, let albumID = item.info?.albumID, let musicID = item.info?.musicID {
+            item.phaseText = "正在查询曲目序号…"
+            if trackCache[albumID] == nil {
+                do { trackCache[albumID] = .songs(try await TrackFetcher.fetch(albumID: albumID)) }
+                catch { trackCache[albumID] = .failed(error.localizedDescription) }
+            }
+            if let lookup = trackCache[albumID] {
+                switch lookup {
+                case .songs(let songs):
+                    if let t = songs[musicID] { remoteTrack = t }
+                    else { trackWarning = "未查到曲目序号（网易云专辑 \(albumID)）" }
+                case .failed(let reason):
+                    trackWarning = "曲目序号查询失败（\(reason)），未写入曲目序号"
+                }
+            }
+            item.phaseText = nil
+        }
+
         let result = await Task.detached(priority: .userInitiated) { () -> Result<ConversionOutcome, Error> in
             Result {
-                try Converter.convert(url: url, root: root, options: opts, remoteCover: remoteCover) { p in
+                try Converter.convert(url: url, root: root, options: opts, remoteCover: remoteCover, remoteTrack: remoteTrack) { p in
                     Task { @MainActor in
                         guard item.state == .converting else { return }
                         item.progress = p
@@ -211,8 +239,9 @@ final class ConversionStore {
             item.outputDisplay = Converter.displayPath(output: out, source: url, root: root, options: opts)
             item.progress = 1
             item.state = .done
-            var notes = [warning, coverWarning].compactMap { $0 }
+            var notes = [warning, coverWarning, trackWarning].compactMap { $0 }
             if item.coverLength == 0, remoteCover != nil { notes.append("封面来自网络下载") }
+            if remoteTrack != nil { notes.append("曲目序号来自网易云接口") }
             item.note = notes.isEmpty ? nil : notes.joined(separator: "；")
         case .success(.skipped(let reason)):
             item.state = .skipped(reason)
