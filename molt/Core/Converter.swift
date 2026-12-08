@@ -303,9 +303,8 @@ enum Converter {
 
         do {
             if fm.fileExists(atPath: out.path) {
-                if let backup = try fm.replaceItemAt(out, withItemAt: tempOut, backupItemName: nil, options: []) {
-                    try? fm.removeItem(at: backup)
-                }
+                // backupItemName 为 nil 时系统不会保留备份，成功后不要再去删返回的 URL（macOS 26 上它就是 out 本身）
+                try fm.replaceItem(at: out, withItemAt: tempOut, backupItemName: nil, options: [], resultingItemURL: nil)
             } else {
                 try fm.moveItem(at: tempOut, to: out)
             }
