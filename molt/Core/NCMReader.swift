@@ -46,6 +46,9 @@ struct NCMTrackInfo: Equatable, Sendable {
     var durationMS: Int?
     /// 元数据里的专辑封面地址（网易云 3.x 部分版本的 ncm 不再内嵌封面，只剩这个地址）
     var albumPicURL: URL?
+    /// 网易云的歌曲 / 专辑 ID（联网查询曲目序号用）
+    var musicID: Int?
+    var albumID: Int?
 
     var artistLine: String { artists.joined(separator: ", ") }
 }
@@ -232,7 +235,9 @@ final class NCMReader {
             album: album,
             bitrate: bitrate,
             durationMS: duration,
-            albumPicURL: picURL
+            albumPicURL: picURL,
+            musicID: (obj["musicId"] as? Int) ?? (obj["musicId"] as? String).flatMap(Int.init),
+            albumID: (obj["albumId"] as? Int) ?? (obj["albumId"] as? String).flatMap(Int.init)
         )
     }
 }
