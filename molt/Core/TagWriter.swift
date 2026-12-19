@@ -5,7 +5,6 @@ struct Tags: Equatable, Sendable {
     var title: String
     var artist: String
     var album: String
-    var comment: String?
     /// 曲目序号 / 总数、碟号 / 总碟数（网易云接口提供）。nil = 不写，音频内部原有的对应字段保留
     var trackNumber: Int? = nil
     var trackTotal: Int? = nil
@@ -29,7 +28,8 @@ enum TagWriter {
         }
     }
 
-    static func embed(for format: AudioFormat, input: URL, output: URL, tags: Tags, cover: Data?) throws {
+    /// - Parameter tags: 要写入的标签；nil（NCM 没有元数据）时只写封面，音频内部原有的文字标签原样保留
+    static func embed(for format: AudioFormat, input: URL, output: URL, tags: Tags?, cover: Data?) throws {
         switch format {
         case .flac: try writeFLAC(input: input, output: output, tags: tags, cover: cover)
         case .mp3: try writeMP3(input: input, output: output, tags: tags, cover: cover)
@@ -39,7 +39,7 @@ enum TagWriter {
     // MARK: - FLAC
 
     /// 结构：`fLaC` + 若干块（块头 4 字节：type|last, 24 位长度）。替换掉 VORBIS_COMMENT(4) 与 PICTURE(6)，其余块原样保留。
-    private static func writeFLAC(input: URL, output: URL, tags: Tags, cover: Data?) throws {
+    private static func writeFLAC(input: URL, output: URL, tags: Tags?, cover: Data?) throws {
         let inHandle = try FileHandle(forReadingFrom: input)
         defer { try? inHandle.close() }
         guard let magic = try inHandle.read(upToCount: 4), magic == Data("fLaC".utf8) else { throw TagError.notFLAC }
@@ -48,6 +48,8 @@ enum TagWriter {
         var extraCommentFields: [String] = []
         var streamInfo: Data?
         var originalPicture: Data?
+        var originalComment: Data?
+        var originalVendor = Data()
         while true {
             guard let h = try inHandle.read(upToCount: 4), h.count == 4 else { throw TagError.notFLAC }
             let b = [UInt8](h)
@@ -62,14 +64,23 @@ enum TagWriter {
                 body = d
             }
             if type == 0 { streamInfo = body }
-            if type == 4 { extraCommentFields = otherVorbisFields(in: body, replacing: replacedVorbisKeys.union(sequenceFields(tags).map(\.key))) }
+            if type == 4 {
+                originalComment = body
+                originalVendor = vorbisVendor(in: body) ?? Data()
+                if let tags { extraCommentFields = otherVorbisFields(in: body, replacing: replacedVorbisKeys.union(sequenceFields(tags).map(\.key))) }
+            }
             if type == 6 { originalPicture = body }
             if type != 0 && type != 4 && type != 6 { kept.append((type, body)) }
             if isLast { break }
         }
         guard let si = streamInfo, si.count == 34 else { throw TagError.notFLAC }
 
-        var blocks: [(type: UInt8, data: Data)] = [(0, si), (4, vorbisComment(tags, extraFields: extraCommentFields))]
+        var blocks: [(type: UInt8, data: Data)] = [(0, si)]
+        if let tags {
+            blocks.append((4, vorbisComment(tags, vendor: originalVendor, extraFields: extraCommentFields)))
+        } else if let originalComment {
+            blocks.append((4, originalComment))               // 没有元数据：原有的注释块原样保留
+        }
         if let cover {
             blocks.append((6, pictureBlock(cover)))
         } else if let originalPicture {
@@ -90,7 +101,7 @@ enum TagWriter {
         try write(out, thenRestOf: inHandle, to: output)
     }
 
-    private static let replacedVorbisKeys: Set<String> = ["TITLE", "ARTIST", "ALBUM", "COMMENT"]
+    private static let replacedVorbisKeys: Set<String> = ["TITLE", "ARTIST", "ALBUM"]
 
     /// 有值的曲目序号 / 碟号字段（FLAC 键名）
     private static func sequenceFields(_ tags: Tags) -> [(key: String, value: Int)] {
@@ -129,16 +140,24 @@ enum TagWriter {
         return out
     }
 
-    private static func vorbisComment(_ tags: Tags, extraFields: [String] = []) -> Data {
+    /// 原有 VORBIS_COMMENT 的 vendor 字符串（块开头：4 字节小端长度 + 内容）
+    private static func vorbisVendor(in body: Data) -> Data? {
+        let b = [UInt8](body)
+        guard b.count >= 4 else { return nil }
+        let n = Int(b[0]) | Int(b[1]) << 8 | Int(b[2]) << 16 | Int(b[3]) << 24
+        guard n >= 0, 4 + n <= b.count else { return nil }
+        return Data(b[4..<4 + n])
+    }
+
+    /// vendor 沿用原文件的（如 Lavf58.76.100），不写工具名。
+    private static func vorbisComment(_ tags: Tags, vendor: Data, extraFields: [String] = []) -> Data {
         var fields: [String] = ["TITLE=\(tags.title)"]
         if !tags.artist.isEmpty { fields.append("ARTIST=\(tags.artist)") }
         if !tags.album.isEmpty { fields.append("ALBUM=\(tags.album)") }
-        if let c = tags.comment, !c.isEmpty { fields.append("COMMENT=\(c)") }
         for (key, value) in sequenceFields(tags) { fields.append("\(key)=\(value)") }
         fields.append(contentsOf: extraFields)
 
         var body = Data()
-        let vendor = Data("molt".utf8)
         body.append(contentsOf: le32(vendor.count))
         body.append(vendor)
         body.append(contentsOf: le32(fields.count))
@@ -169,7 +188,7 @@ enum TagWriter {
     // MARK: - MP3 (ID3v2)
 
     /// 若已有 ID3v2.3/2.4 标签，保留其中与我们无关的帧；整段音频（含原标签之外的部分）原样复制。
-    private static func writeMP3(input: URL, output: URL, tags: Tags, cover: Data?) throws {
+    private static func writeMP3(input: URL, output: URL, tags: Tags?, cover: Data?) throws {
         let inHandle = try FileHandle(forReadingFrom: input)
         defer { try? inHandle.close() }
         guard let hdr = try inHandle.read(upToCount: 10), hdr.count == 10 else { throw TagError.notMP3 }
@@ -187,10 +206,10 @@ enum TagWriter {
             try inHandle.seek(toOffset: 10 + UInt64(size) + (flags & 0x10 != 0 ? 10 : 0))   // 跳过 footer
             audioStart = try inHandle.offset()
             if (version == 3 || version == 4), flags & 0x80 == 0 {
-                // NCM 没带封面时保留流里原有的 APIC
-                let keepAPIC: Set<String> = cover == nil ? ["APIC"] : []
-                keptFrames = parseID3Frames(body, version: version, tagFlags: flags,
-                                            replacing: replacedFrameIDs.subtracting(keepAPIC).union(sequenceFrames(tags).map(\.id)))
+                // NCM 没带封面时保留流里原有的 APIC；没有元数据时其余帧也全部保留
+                var replaced: Set<String> = tags.map { replacedFrameIDs.union(sequenceFrames($0).map(\.id)) } ?? []
+                if cover != nil { replaced.insert("APIC") }                          // 有新封面时旧封面不保留
+                keptFrames = parseID3Frames(body, version: version, tagFlags: flags, replacing: replaced)
             } else {
                 version = 3                                                // v2.2 / 整体 unsync：旧标签整体丢弃
             }
@@ -201,11 +220,12 @@ enum TagWriter {
 
         var body = Data()
         for f in keptFrames { body.append(f) }
-        body.append(frame(id: "TIT2", body: utf16Text(tags.title), version: version))
-        if !tags.artist.isEmpty { body.append(frame(id: "TPE1", body: utf16Text(tags.artist), version: version)) }
-        if !tags.album.isEmpty { body.append(frame(id: "TALB", body: utf16Text(tags.album), version: version)) }
-        for (id, text) in sequenceFrames(tags) { body.append(frame(id: id, body: utf16Text(text), version: version)) }
-        if let c = tags.comment, !c.isEmpty { body.append(frame(id: "COMM", body: commentBody(c), version: version)) }
+        if let tags {
+            body.append(frame(id: "TIT2", body: utf16Text(tags.title), version: version))
+            if !tags.artist.isEmpty { body.append(frame(id: "TPE1", body: utf16Text(tags.artist), version: version)) }
+            if !tags.album.isEmpty { body.append(frame(id: "TALB", body: utf16Text(tags.album), version: version)) }
+            for (id, text) in sequenceFrames(tags) { body.append(frame(id: id, body: utf16Text(text), version: version)) }
+        }
         if let cover { body.append(frame(id: "APIC", body: apicBody(cover), version: version)) }
         guard body.count < 1 << 28 else { throw TagError.tooLarge }
 
@@ -218,7 +238,7 @@ enum TagWriter {
         try write(out, thenRestOf: inHandle, to: output)
     }
 
-    private static let replacedFrameIDs: Set<String> = ["TIT2", "TPE1", "TALB", "APIC", "COMM"]
+    private static let replacedFrameIDs: Set<String> = ["TIT2", "TPE1", "TALB", "APIC"]
 
     private static func parseID3Frames(_ body: Data, version: UInt8, tagFlags: UInt8, replacing replaced: Set<String>) -> [Data] {
         let b = [UInt8](body)
@@ -263,14 +283,6 @@ enum TagWriter {
         var d = s.data(using: .utf16LittleEndian, allowLossyConversion: false) ?? Data()
         if d.starts(with: [0xFF, 0xFE]) { d = d.dropFirst(2) }
         return Data([0x01, 0xFF, 0xFE]) + d + Data([0x00, 0x00])
-    }
-
-    private static func commentBody(_ s: String) -> Data {
-        var d = Data([0x01])
-        d.append(Data("chi".utf8))                                         // 语言
-        d.append(contentsOf: [0xFF, 0xFE, 0x00, 0x00])                     // 空描述
-        d.append(utf16Text(s).dropFirst().dropLast(2))                     // BOM + 文本（无终止符）
-        return d
     }
 
     private static func apicBody(_ image: Data) -> Data {

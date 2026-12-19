@@ -34,7 +34,8 @@ enum CoverFetcher {
         config.timeoutIntervalForResource = timeout * 2
         config.httpCookieStorage = nil
         config.urlCache = nil
-        config.httpAdditionalHeaders = ["User-Agent": "molt/1.0"]
+        // 系统默认的 UA 会带上 App 名（molt/1 CFNetwork/…），所以显式指定一个不带 App 名的
+        config.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0"]
         return URLSession(configuration: config)
     }()
 

@@ -266,20 +266,22 @@ enum Converter {
 
         try reader.writeDecryptedAudio(to: tempRaw) { p in progress(p * 0.85) }
 
-        // NCM 里既没有元数据也没有封面时不动内部文件自带的标签（避免用文件名覆盖掉原有标题）
+        // NCM 里既没有元数据也没有封面时不动内部文件自带的标签；没有元数据但有封面时只写封面（避免用文件名覆盖掉原有标题）
         let wantsTags = options.embedTags && (reader.hasMetadata || cover != nil)
         var tagsEmbedded = true
         var tagError: Error?
         if wantsTags {
             do {
-                let tags = Tags(
-                    title: reader.info.title,
-                    artist: reader.info.artistLine,
-                    album: reader.info.album,
-                    comment: "由 molt 解包，音频未重编码",
-                    trackNumber: remoteTrack?.number, trackTotal: remoteTrack?.total,
-                    discNumber: remoteTrack?.disc, discTotal: remoteTrack?.discTotal
-                )
+                var tags: Tags?
+                if reader.hasMetadata {
+                    tags = Tags(
+                        title: reader.info.title,
+                        artist: reader.info.artistLine,
+                        album: reader.info.album,
+                        trackNumber: remoteTrack?.number, trackTotal: remoteTrack?.total,
+                        discNumber: remoteTrack?.disc, discTotal: remoteTrack?.discTotal
+                    )
+                }   // 没有元数据时为 nil：只写封面，音频内部原有的标题 / 歌手 / 专辑原样保留
                 try TagWriter.embed(for: format, input: tempRaw, output: tempOut, tags: tags, cover: cover)
                 try fm.removeItem(at: tempRaw)
             } catch {
@@ -315,7 +317,7 @@ enum Converter {
 
         var warnings: [String] = []
         if let e = tagError { warnings.append("标签写入失败（\(e.localizedDescription)），已输出未加标签的音频和独立封面文件") }
-        else if reader.metadataFailed, wantsTags { warnings.append("元数据解析失败，标题使用了文件名") }
+        else if reader.metadataFailed, wantsTags { warnings.append("元数据解析失败，未写入标题 / 歌手 / 专辑（保留音频内部原有的标签）") }
         if options.trashOriginal {
             do { try fm.trashItem(at: source, resultingItemURL: nil) }
             catch { warnings.append("原文件未能移到废纸篓（可手动删除）") }
