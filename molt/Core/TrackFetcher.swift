@@ -84,16 +84,28 @@ enum TrackFetcher {
         if let code = obj?["code"] as? Int, code != 200 { throw FetchError.apiCode(code) }
         guard let songs = obj?["songs"] as? [[String: Any]] else { throw FetchError.badResponse }
         func disc(_ s: [String: Any]) -> Int? { (s["cd"] as? String).flatMap(Int.init) ?? (s["cd"] as? Int) }
+        func no(_ s: [String: Any]) -> Int? { s["no"] as? Int }
         var perDisc: [Int: Int] = [:]                                    // 碟号 → 歌曲数，不要求歌带序号
-        for s in songs { if let d = disc(s) { perDisc[d, default: 0] += 1 } }
+        var maxNo: [Int: Int] = [:]                                      // 碟号 → 最大序号
+        for s in songs { if let d = disc(s) {
+            perDisc[d, default: 0] += 1
+            maxNo[d] = max(maxNo[d] ?? 0, no(s) ?? 0)
+        } }
         let singleDisc = perDisc.isEmpty                                  // 没有任何歌带 cd：整张专辑按单碟算
+        /// 碟内歌曲总数。网易云的序号有缺号，歌曲数可能比序号小，所以总数不小于序号
+        func total(_ d: Int?) -> Int? {
+            guard singleDisc || d != nil else { return nil }
+            return max(d.map { perDisc[$0, default: 0] } ?? songs.count,
+                       d.map { maxNo[$0, default: 0] } ?? (songs.compactMap(no).max() ?? 0))
+        }
         var out: [Int: TrackNumber] = [:]
         for s in songs {
-            // 没有序号的歌不写，留给音频内部原有的序号
-            guard let id = s["id"] as? Int, let number = s["no"] as? Int, number > 0 else { continue }
+            guard let id = s["id"] as? Int, var number = no(s) else { continue }
+            if songs.count == 1, number == 0 { number = 1 }               // 单曲专辑的 no 是 0，按 1/1 写
+            // 其余没有序号的歌不写，留给音频内部原有的序号
+            guard number > 0 else { continue }
             let d = disc(s)
-            out[id] = TrackNumber(number: number,
-                                  total: d.map { perDisc[$0, default: 0] } ?? (singleDisc ? songs.count : nil),
+            out[id] = TrackNumber(number: number, total: total(d),
                                   disc: d, discTotal: d == nil ? nil : perDisc.count)
         }
         return out

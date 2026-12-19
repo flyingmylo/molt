@@ -220,6 +220,9 @@ final class ConversionStore {
                 }
             }
             item.phaseText = nil
+        } else if opts.embedTags, opts.remoteTrack, !willSkip {
+            // 元数据里没有 musicId / albumId 就无从查起
+            trackWarning = "元数据里没有歌曲 / 专辑 ID，未写入曲目序号"
         }
 
         let result = await Task.detached(priority: .userInitiated) { () -> Result<ConversionOutcome, Error> in
@@ -234,14 +237,14 @@ final class ConversionStore {
             }
         }.value
         switch result {
-        case .success(.done(let out, _, let warning)):
+        case .success(.done(let out, let tagsEmbedded, let warning)):
             item.outputURL = out
             item.outputDisplay = Converter.displayPath(output: out, source: url, root: root, options: opts)
             item.progress = 1
             item.state = .done
             var notes = [warning, coverWarning, trackWarning].compactMap { $0 }
             if item.coverLength == 0, remoteCover != nil { notes.append("封面来自网络下载") }
-            if remoteTrack != nil { notes.append("曲目序号来自网易云接口") }
+            if remoteTrack != nil, tagsEmbedded { notes.append("曲目序号来自网易云接口") }   // 标签写入失败时序号没进文件
             item.note = notes.isEmpty ? nil : notes.joined(separator: "；")
         case .success(.skipped(let reason)):
             item.state = .skipped(reason)
