@@ -9,8 +9,15 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 var flags: Set<String> = []
 var positional: [String] = []
+/// 可接受的选项（--out-dir=<dir> 按等号前的部分判断）。拼错直接退出：联网默认开启后，
+/// 一个被静默忽略的 --no-remote-xxx 会让「想离线」变成「照样联网」
+let knownFlags: Set<String> = ["--raw", "--no-tags", "--no-verify", "--overwrite", "--no-remote-cover", "--no-remote-track", "--dry", "--out-dir"]
 for a in CommandLine.arguments.dropFirst() {
-    if a.hasPrefix("--") { flags.insert(a) } else { positional.append(a) }
+    if a.hasPrefix("--") {
+        let key = String(a.prefix(while: { $0 != "=" }))
+        guard knownFlags.contains(key) else { fputs("error: unknown option \(a)\n", stderr); usage() }
+        flags.insert(a)
+    } else { positional.append(a) }
 }
 
 func usage() -> Never {
@@ -132,7 +139,7 @@ do {
         }
 
     case "batch":
-        // batch [--dry] [--overwrite] [--out-dir=<dir>] <folder|file>...：模拟 App 里「添加文件夹 / 添加文件」的输出布局
+        // batch [--dry] [--overwrite] [--out-dir=<dir>] <folder|file>...：模拟 App 里「添加文件夹 / 添加文件」的输出布局；不联网
         guard positional.count >= 2 else { usage() }
         func flagValue(_ key: String) -> String? {
             guard let f = flags.first(where: { $0.hasPrefix(key + "=") }) else { return nil }
@@ -140,7 +147,7 @@ do {
         }
         let bopts = ConversionOptions(outputFolder: flagValue("--out-dir").map { URL(filePath: $0, directoryHint: .isDirectory) },
                                       overwrite: flags.contains("--overwrite"), embedTags: true, deepVerify: false,
-                                      trashOriginal: false, autoStart: false)
+                                      trashOriginal: false, autoStart: false, remoteCover: false, remoteTrack: false)   // 下面不传 remote 数据，显式写 false 免得看起来会联网
         print("output folder: \(bopts.resolvedOutputFolder.path)")
         let files = positional.dropFirst().map(fileURL).flatMap { ConversionStore.expand($0) }.sorted { $0.url.path < $1.url.path }
         for f in files {

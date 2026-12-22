@@ -88,7 +88,7 @@ build/ncmcli convert --no-tags --no-verify a.ncm /tmp/a.flac   # 不写标签、
 build/ncmcli convert --no-remote-cover a.ncm /tmp/a.flac   # 关闭「联网下载封面」（默认开，同 App）
 build/ncmcli convert --no-remote-track a.ncm /tmp/a.mp3    # 关闭「联网补全曲目序号」（默认开）
 build/ncmcli batch --dry 音乐文件夹 文件.ncm              # 预览 App 的输出布局（文件或文件夹均可）
-build/ncmcli batch --out-dir=/tmp/out --overwrite 音乐文件夹
+build/ncmcli batch --out-dir=/tmp/out --overwrite 音乐文件夹   # 实际转换；不联网（不补曲号、不下载封面）
 CFFIXED_USER_HOME=/tmp/h build/ncmcli batch 音乐文件夹   # 把 home 指到别处测试，不碰真实的 ~/Music
 ```
 
