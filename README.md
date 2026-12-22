@@ -36,8 +36,8 @@ Scripts/build_app.sh --install     # 构建并安装到 /Applications/molt.app
 - **成功后把 .ncm 原文件移到废纸篓**（默认关）：关闭时保留原文件
 - **添加后自动开始转换**（默认关）：添加后先在列表里确认，点「开始转换」才开始
 - **写入标题 / 艺术家 / 专辑 / 封面**（默认开）：网易云的 FLAC 本身不带标签，不写入的话播放器里显示「未知标题」。只替换标题 / 艺术家 / 专辑 / 封面，音频内部已有的其他标签（音轨号、风格、注释等）保留；NCM 里没有封面时保留音频内部原有的封面。关闭后下面两个联网选项不可选
-- **NCM 内无封面时联网下载封面**（默认关）：网易云 3.x 部分版本下载的 ncm 不再内嵌封面，只在元数据里留 `albumPic` 地址。开启后按该地址从网易服务器获取封面并写入：只接受 JPEG / PNG，最大 15 MB，单请求空闲超时 15 秒、总时长上限 30 秒，失败不影响转换，结果行会提示原因。关闭时不访问网络
-- **联网补全曲目序号**（默认关）：NCM 元数据里没有曲目序号 / 碟号，网易云内部音频的标签也已清空。开启后用元数据里的 `albumId` 查询网易云专辑接口（匿名可用，同一专辑一批只查一次），按 `musicId` 匹配出序号并写入：FLAC 写 TRACKNUMBER / TRACKTOTAL / DISCNUMBER / DISCTOTAL，MP3 写 TRCK `n/m`、TPOS `d/nd`（单曲专辑序号为 0 时按 1/1 写；序号有缺号时总数不小于序号）；有值时替换音频内部原有的对应字段，关闭或查询失败时保留原值。单请求空闲超时 15 秒，失败不影响转换，结果行会提示原因
+- **NCM 内无封面时联网下载封面**（默认开）：网易云 3.x 部分版本下载的 ncm 不再内嵌封面，只在元数据里留 `albumPic` 地址。开启后按该地址从网易服务器获取封面并写入：只接受 JPEG / PNG，最大 15 MB，单请求空闲超时 15 秒、总时长上限 30 秒，失败不影响转换，结果行会提示原因。关闭时不访问网络
+- **联网补全曲目序号**（默认开）：NCM 元数据里没有曲目序号 / 碟号，网易云内部音频的标签也已清空。开启后用元数据里的 `albumId` 查询网易云专辑接口（匿名可用，同一专辑一批只查一次），按 `musicId` 匹配出序号并写入：FLAC 写 TRACKNUMBER / TRACKTOTAL / DISCNUMBER / DISCTOTAL，MP3 写 TRCK `n/m`、TPOS `d/nd`（单曲专辑序号为 0 时按 1/1 写；序号有缺号时总数不小于序号）；有值时替换音频内部原有的对应字段，关闭或查询失败时保留原值。单请求空闲超时 15 秒，失败不影响转换，结果行会提示原因
 - **转换后完整解码校验**（默认开）：用 AVFoundation 完整解码一遍并核对帧数，约 1 秒/首
 
 容错：NCM 元数据解不出来（文件损坏）不影响音频：有封面（内嵌或联网下载到的）时只写入封面、不改动音频内部自带的标题 / 歌手 / 专辑，结果行会提示「元数据解析失败」；既无元数据也无封面时不改动音频内部自带的标签。输出先写临时文件，校验通过后才改成目标名；强制退出留下的临时文件下次启动时自动清理；转换中退出会先确认。
@@ -83,8 +83,8 @@ build/ncmcli cover a.ncm /tmp/cover.jpg                 # 导出 NCM 内嵌的�
 build/ncmcli convert --raw a.ncm /tmp/a.flac            # 仅解密，不写标签
 build/ncmcli convert a.ncm /tmp/a-tagged.flac           # 完整流程（与 App 一致）
 build/ncmcli convert --no-tags --no-verify a.ncm /tmp/a.flac   # 不写标签、不做完整解码校验
-build/ncmcli convert --remote-cover a.ncm /tmp/a.flac   # 对应设置里的「联网下载封面」
-build/ncmcli convert --remote-track a.ncm /tmp/a.mp3    # 对应设置里的「联网补全曲目序号」
+build/ncmcli convert --no-remote-cover a.ncm /tmp/a.flac   # 关闭「联网下载封面」（默认开，同 App）
+build/ncmcli convert --no-remote-track a.ncm /tmp/a.mp3    # 关闭「联网补全曲目序号」（默认开）
 build/ncmcli batch --dry 音乐文件夹 文件.ncm              # 预览 App 的输出布局（文件或文件夹均可）
 build/ncmcli batch --out-dir=/tmp/out --overwrite 音乐文件夹
 CFFIXED_USER_HOME=/tmp/h build/ncmcli batch 音乐文件夹   # 把 home 指到别处测试，不碰真实的 ~/Music

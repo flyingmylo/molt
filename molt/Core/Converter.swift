@@ -18,17 +18,17 @@ struct ConversionOptions: Codable, Equatable, Sendable {
     var trashOriginal = false
     /// 默认关闭：先把文件/文件夹加进列表确认输出位置，再一次性开始
     var autoStart = false
-    /// NCM 内没有封面时，按元数据里的地址联网下载封面
-    var remoteCover = false
-    /// NCM 元数据里没有曲目序号 / 碟号，开启后按 albumId 从网易云接口查询并写入（见 TrackFetcher）
-    var remoteTrack = false
+    /// 默认开启：NCM 内没有封面时，按元数据里的地址联网下载封面
+    var remoteCover = true
+    /// 默认开启：NCM 元数据里没有曲目序号 / 碟号，开启后按 albumId 从网易云接口查询并写入（见 TrackFetcher）
+    var remoteTrack = true
 
     /// 实际使用的输出文件夹
     var resolvedOutputFolder: URL { outputFolder ?? Self.defaultOutputFolder }
 
     init(outputFolder: URL? = nil, overwrite: Bool = false, embedTags: Bool = true,
-         deepVerify: Bool = true, trashOriginal: Bool = false, autoStart: Bool = false, remoteCover: Bool = false,
-         remoteTrack: Bool = false) {
+         deepVerify: Bool = true, trashOriginal: Bool = false, autoStart: Bool = false, remoteCover: Bool = true,
+         remoteTrack: Bool = true) {
         self.outputFolder = outputFolder
         self.overwrite = overwrite
         self.embedTags = embedTags
@@ -50,8 +50,8 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         deepVerify = try c.decodeIfPresent(Bool.self, forKey: .deepVerify) ?? true
         trashOriginal = try c.decodeIfPresent(Bool.self, forKey: .trashOriginal) ?? false
         autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? false
-        remoteCover = try c.decodeIfPresent(Bool.self, forKey: .remoteCover) ?? false
-        remoteTrack = try c.decodeIfPresent(Bool.self, forKey: .remoteTrack) ?? false
+        remoteCover = try c.decodeIfPresent(Bool.self, forKey: .remoteCover) ?? true
+        remoteTrack = try c.decodeIfPresent(Bool.self, forKey: .remoteTrack) ?? true
         if let path = try c.decodeIfPresent(String.self, forKey: .outputFolder), !path.isEmpty {
             outputFolder = URL(filePath: path, directoryHint: .isDirectory)
         } else {

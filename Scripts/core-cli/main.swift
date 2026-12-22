@@ -2,7 +2,7 @@
 //   ncmcli probe <file.ncm>
 //   ncmcli cover <file.ncm> <out.jpg>
 //   ncmcli convert --raw <file.ncm> <out.flac|mp3>
-//   ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--remote-cover] [--remote-track] <file.ncm> <output-file>
+//   ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--no-remote-cover] [--no-remote-track] <file.ncm> <output-file>
 import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -19,7 +19,7 @@ func usage() -> Never {
       ncmcli probe <file.ncm>
       ncmcli cover <file.ncm> <out.jpg>
       ncmcli convert --raw <file.ncm> <out.flac|mp3>
-      ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--remote-cover] [--remote-track] <file.ncm> <output-file>
+      ncmcli convert [--no-tags] [--no-verify] [--overwrite] [--no-remote-cover] [--no-remote-track] <file.ncm> <output-file>
       ncmcli batch [--dry] [--overwrite] [--out-dir=<dir>] <folder|file>...   # 模拟 App 的输出布局（默认 ~/Music/molt）
     """)
     exit(2)
@@ -85,11 +85,13 @@ do {
             embedTags: !flags.contains("--no-tags"),
             deepVerify: !flags.contains("--no-verify"),
             trashOriginal: false,
-            autoStart: false
+            autoStart: false,
+            remoteCover: !flags.contains("--no-remote-cover"),
+            remoteTrack: !flags.contains("--no-remote-track")
         )
         // NCM 没有内嵌封面时按元数据地址下载（模拟 App 的「联网下载封面」开关）
         var remoteCover: Data? = nil
-        if flags.contains("--remote-cover"), reader.cover == nil, let pic = reader.info.albumPicURL {
+        if options.embedTags, options.remoteCover, reader.cover == nil, let pic = reader.info.albumPicURL {
             let t0 = Date()
             do {
                 remoteCover = try CoverFetcher.fetchSync(pic)
@@ -100,7 +102,7 @@ do {
         }
         // 模拟 App 的「联网补全曲目序号」开关：按 albumId 查一次，按 musicId 取序号
         var remoteTrack: TrackNumber? = nil
-        if flags.contains("--remote-track"), options.embedTags, let albumID = reader.info.albumID, let musicID = reader.info.musicID {
+        if options.embedTags, options.remoteTrack, let albumID = reader.info.albumID, let musicID = reader.info.musicID {
             let t0 = Date()
             do {
                 remoteTrack = try TrackFetcher.fetchSync(albumID: albumID)[musicID]
