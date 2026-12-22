@@ -39,8 +39,12 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         self.remoteTrack = remoteTrack
     }
 
+    /// 持久化格式版本。2 = 联网补全默认开启；没有该字段的旧数据视为 1，加载时把两项联网设置重置为新默认（见 init(from:)）
+    private static let currentSchemaVersion = 2
+
     private enum CodingKeys: String, CodingKey {
         case outputFolder, overwrite, embedTags, deepVerify, trashOriginal, autoStart, remoteCover, remoteTrack
+        case schemaVersion
     }
 
     init(from decoder: Decoder) throws {
@@ -52,6 +56,12 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         autoStart = try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? false
         remoteCover = try c.decodeIfPresent(Bool.self, forKey: .remoteCover) ?? true
         remoteTrack = try c.decodeIfPresent(Bool.self, forKey: .remoteTrack) ?? true
+        // 版本 1 的数据里这两项默认关且每次都落盘，分不清「没动过」和「明确关掉」，统一按新默认重置一次；
+        // 之后任何一次保存都会带上版本号，用户再关就是明确的选择，不再重置
+        if (try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1) < Self.currentSchemaVersion {
+            remoteCover = true
+            remoteTrack = true
+        }
         if let path = try c.decodeIfPresent(String.self, forKey: .outputFolder), !path.isEmpty {
             outputFolder = URL(filePath: path, directoryHint: .isDirectory)
         } else {
@@ -69,6 +79,7 @@ struct ConversionOptions: Codable, Equatable, Sendable {
         try c.encode(autoStart, forKey: .autoStart)
         try c.encode(remoteCover, forKey: .remoteCover)
         try c.encode(remoteTrack, forKey: .remoteTrack)
+        try c.encode(Self.currentSchemaVersion, forKey: .schemaVersion)
     }
 }
 
@@ -268,7 +279,7 @@ enum Converter {
 
         // NCM 里既没有元数据也没有封面时不动内部文件自带的标签；没有元数据但有封面时只写封面（避免用文件名覆盖掉原有标题）
         let wantsTags = options.embedTags && (reader.hasMetadata || cover != nil)
-        var tagsEmbedded = true
+        var tagsEmbedded = wantsTags
         var tagError: Error?
         if wantsTags {
             do {
